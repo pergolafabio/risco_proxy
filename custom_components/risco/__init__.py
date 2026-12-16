@@ -100,14 +100,18 @@ async def _async_setup_local_entry(
 
     proxy_server: RiscoProxyServer | None = None
     if data.get(CONF_TYPE) == TYPE_PROXY:
-        proxy_server = RiscoProxyServer(
-            listen_host=data.get(CONF_LISTEN_HOST, DEFAULT_LISTEN_HOST),
-            listen_port=data.get(CONF_LISTEN_PORT, DEFAULT_LISTEN_PORT),
-            cloud_host=data.get(CONF_CLOUD_HOST, DEFAULT_CLOUD_HOST),
-            cloud_port=data.get(CONF_CLOUD_PORT, DEFAULT_CLOUD_PORT),
-        )
-        await proxy_server.start()
-        entry.async_on_unload(proxy_server.stop)
+        proxy_key = f"{entry.entry_id}_proxy"
+        domain_data = hass.data.setdefault(DOMAIN, {})
+        proxy_server = domain_data.get(proxy_key)
+        if proxy_server is None:
+            proxy_server = RiscoProxyServer(
+                listen_host=data.get(CONF_LISTEN_HOST, DEFAULT_LISTEN_HOST),
+                listen_port=data.get(CONF_LISTEN_PORT, DEFAULT_LISTEN_PORT),
+                cloud_host=data.get(CONF_CLOUD_HOST, DEFAULT_CLOUD_HOST),
+                cloud_port=data.get(CONF_CLOUD_PORT, DEFAULT_CLOUD_PORT),
+            )
+            await proxy_server.start()
+            domain_data[proxy_key] = proxy_server
         host = "127.0.0.1"
         port = proxy_server.bridge_port
     else:
@@ -143,6 +147,13 @@ async def _async_setup_local_entry(
                 "(this can take up to 2 minutes)"
             ) from error
         raise ConfigEntryNotReady from error
+
+    if proxy_server is not None:
+        async def _stop_proxy() -> None:
+            hass.data.get(DOMAIN, {}).pop(f"{entry.entry_id}_proxy", None)
+            await proxy_server.stop()
+
+        entry.async_on_unload(_stop_proxy)
     except UnauthorizedError as error:
         raise ConfigEntryError(
             translation_domain=DOMAIN,
