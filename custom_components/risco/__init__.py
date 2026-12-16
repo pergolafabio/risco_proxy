@@ -137,6 +137,11 @@ async def _async_setup_local_entry(
     try:
         await risco.connect()
     except CannotConnectError as error:
+        if proxy_server is not None and proxy_server._panel_writer is None:
+            raise ConfigEntryNotReady(
+                f"Waiting for Risco panel to connect on port {proxy_server.listen_port} "
+                "(this can take up to 2 minutes)"
+            ) from error
         raise ConfigEntryNotReady from error
     except UnauthorizedError as error:
         raise ConfigEntryError(

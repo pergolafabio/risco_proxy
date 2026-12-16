@@ -33,4 +33,4 @@ Older Risco panels / single-socket IP modules only support **one active TCP conn
    - **Panel PIN / Access Code**: Your Risco panel code
 4. In your Risco panel's IP communicator settings, point the Cloud IP/Host to your **Home Assistant IP** and port **`33000`**.
 
-> **Note:** After configuring or restarting, it can take up to 2 minutes for the panel to establish its connection to the proxy.
+> **Note:** After configuring or restarting, it can take up to **2 minutes** for the panel to establish its connection to the proxy. During this time, Home Assistant will show *"Waiting for Risco panel to connect on port 33000 (this can take up to 2 minutes)"* and automatically retry until the panel connects.
