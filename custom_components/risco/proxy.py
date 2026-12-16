@@ -79,6 +79,7 @@ class RiscoProxyServer:
                 if not chunk:
                     break
                 if self._panel_writer is not None and not self._panel_writer.is_closing():
+                    _LOGGER.debug("bridge->panel (%d bytes): %r", len(chunk), chunk)
                     self._panel_writer.write(chunk)
                     await self._panel_writer.drain()
         except asyncio.CancelledError:
@@ -143,5 +144,6 @@ class RiscoProxyServer:
                 and self._bridge_writer is not None
                 and not self._bridge_writer.is_closing()
             ):
+                _LOGGER.debug("panel->bridge (%d bytes): %r", len(chunk), chunk)
                 self._bridge_writer.write(chunk)
                 await self._bridge_writer.drain()
