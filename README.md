@@ -31,6 +31,27 @@ Older Risco panels / single-socket IP modules only support **one active TCP conn
    - **Cloud Host**: `www.riscocloud.com` (default)
    - **Cloud Port**: `33000` (default)
    - **Panel PIN / Access Code**: Your Risco panel code
-4. In your Risco panel's IP communicator settings, point the Cloud IP/Host to your **Home Assistant IP** and port **`33000`**.
+4. Point your Risco panel to the proxy (see below).
+
+## Connecting Your Risco Panel to the Proxy
+
+In your Risco panel's IP communicator / Cloud settings (via the **Installer Menu** on the keypad or **Risco Configuration Software**):
+
+1. Keep **Risco Cloud** enabled.
+2. Change the **Cloud Server IP / Host** from `www.riscocloud.com` to your **Home Assistant IP address** (for example, `192.168.0.17`).
+3. Set the **Cloud Port** to **`33000`** (or the **Listen Port** you configured in Home Assistant).
+4. Save/exit programming so the IP module reconnects.
 
 > **Note:** After configuring or restarting, it can take up to **2 minutes** for the panel to establish its connection to the proxy. During this time, Home Assistant will show *"Waiting for Risco panel to connect on port 33000 (this can take up to 2 minutes)"* and automatically retry until the panel connects.
+
+### Alternative: Router NAT / `iptables` Redirect (No Panel Changes)
+
+If you don't want to (or can't) change the Cloud IP on the panel itself, you can redirect outbound TCP port `33000` traffic from the panel's IP to your Home Assistant IP on your router (e.g., OpenWrt / Asuswrt-Merlin / EdgeOS / pfSense):
+
+```sh
+# Example (iptables): redirect panel's outbound port 33000 to Home Assistant (192.168.0.17:33000)
+iptables -t nat -A PREROUTING -s <PANEL_IP> -p tcp --dport 33000 -j DNAT --to-destination 192.168.0.17:33000
+iptables -t nat -A POSTROUTING -d 192.168.0.17 -p tcp --dport 33000 -j MASQUERADE
+```
+
+> **Important:** Make sure Home Assistant's own outbound connection to `www.riscocloud.com:33000` is **not** matched by the `DNAT` rule (by scoping `-s <PANEL_IP>`), otherwise it will loop back to itself.
