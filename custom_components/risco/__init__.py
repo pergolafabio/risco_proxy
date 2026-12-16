@@ -147,6 +147,11 @@ async def _async_setup_local_entry(
                 "(this can take up to 2 minutes)"
             ) from error
         raise ConfigEntryNotReady from error
+    except UnauthorizedError as error:
+        raise ConfigEntryError(
+            translation_domain=DOMAIN,
+            translation_key="local_unauthorized",
+        ) from error
 
     if proxy_server is not None:
         async def _stop_proxy() -> None:
@@ -154,11 +159,6 @@ async def _async_setup_local_entry(
             await proxy_server.stop()
 
         entry.async_on_unload(_stop_proxy)
-    except UnauthorizedError as error:
-        raise ConfigEntryError(
-            translation_domain=DOMAIN,
-            translation_key="local_unauthorized",
-        ) from error
 
     async def _error(error: Exception) -> None:
         if isinstance(error, ConnectionResetError):
