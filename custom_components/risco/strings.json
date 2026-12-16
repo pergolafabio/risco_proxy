@@ -24,10 +24,20 @@
           "port": "[%key:common::config_flow::data::port%]"
         }
       },
+      "proxy": {
+        "data": {
+          "listen_host": "Listen host",
+          "listen_port": "Listen port",
+          "cloud_host": "Cloud host",
+          "cloud_port": "Cloud port",
+          "pin": "PIN"
+        }
+      },
       "user": {
         "menu_options": {
           "cloud": "Risco Cloud (recommended)",
-          "local": "Local Risco Panel"
+          "local": "Local Risco Panel",
+          "proxy": "Risco Cloud Proxy"
         }
       }
     }
