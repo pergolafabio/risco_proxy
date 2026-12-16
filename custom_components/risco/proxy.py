@@ -133,6 +133,7 @@ class RiscoProxyServer:
         *,
         mirror_to_bridge: bool,
     ) -> None:
+        bridge_buf = bytearray()
         while not self._stopped:
             chunk = await reader.read(4096)
             if not chunk:
@@ -144,6 +145,21 @@ class RiscoProxyServer:
                 and self._bridge_writer is not None
                 and not self._bridge_writer.is_closing()
             ):
-                _LOGGER.debug("panel->bridge (%d bytes): %r", len(chunk), chunk)
-                self._bridge_writer.write(chunk)
-                await self._bridge_writer.drain()
+                bridge_buf.extend(chunk)
+                while True:
+                    start = bridge_buf.find(b"\x02")
+                    if start == -1:
+                        bridge_buf.clear()
+                        break
+                    if start > 0:
+                        del bridge_buf[:start]
+                    end = bridge_buf.find(b"\x03", 1)
+                    if end == -1:
+                        if len(bridge_buf) > 8192:
+                            bridge_buf.clear()
+                        break
+                    frame = bytes(bridge_buf[: end + 1])
+                    del bridge_buf[: end + 1]
+                    _LOGGER.debug("panel->bridge (%d bytes): %r", len(frame), frame)
+                    self._bridge_writer.write(frame)
+                    await self._bridge_writer.drain()
