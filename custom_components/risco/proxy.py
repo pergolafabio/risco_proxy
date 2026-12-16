@@ -160,7 +160,7 @@ class RiscoProxyServer:
                         break
                     frame = bytes(bridge_buf[: end + 1])
                     del bridge_buf[: end + 1]
-                    if frame.startswith(b"\x02\x11"):
+                    if not frame.startswith(b"\x02\x13"):
                         _LOGGER.debug("panel->bridge (%d bytes): %r", len(frame), frame)
                         self._bridge_writer.write(frame)
                         await self._bridge_writer.drain()
