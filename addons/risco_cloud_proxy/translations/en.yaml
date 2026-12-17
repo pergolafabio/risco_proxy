@@ -1,4 +1,10 @@
 configuration:
+  panel_port:
+    name: Panel Listen Port
+    description: Incoming TCP port on Home Assistant where your Risco alarm panel connects (default 33000).
+  bridge_port:
+    name: Local Home Assistant Bridge Port
+    description: Local TCP port for Home Assistant's Risco integration to connect in Local / Add-on mode (default 1000).
   cloud_host:
     name: Risco Cloud Host
     description: Hostname or IP address of the upstream Risco Cloud server (default www.riscocloud.com).
@@ -8,6 +14,3 @@ configuration:
   log_level:
     name: Log Level
     description: Controls log verbosity. Sensitive data (PINs, passwords, Panel IDs) is always masked.
-network:
-  33000/tcp: Incoming Risco panel TCP port (point your Risco panel or router NAT rule here)
-  1000/tcp: Local bridge TCP port (connect Home Assistant Risco integration in Local mode here)

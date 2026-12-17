@@ -18,7 +18,7 @@ import re
 import signal
 import socket
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 OPTIONS_PATH = Path("/data/options.json")
 
 START = 0x02
@@ -333,10 +333,10 @@ class StandaloneRiscoProxy:
     async def start(self) -> None:
         self._stopped = False
         self._bridge_server = await asyncio.start_server(
-            self._handle_bridge, self.bridge_host, self.bridge_port
+            self._handle_bridge, self.bridge_host, self.bridge_port, reuse_address=True
         )
         self._panel_server = await asyncio.start_server(
-            self._handle_panel, self.panel_host, self.panel_port
+            self._handle_panel, self.panel_host, self.panel_port, reuse_address=True
         )
         self.log.info(
             "Proxy",
@@ -730,6 +730,10 @@ def load_config() -> dict[str, object]:
         try:
             raw = json.loads(OPTIONS_PATH.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
+                if raw.get("panel_port"):
+                    config["panel_port"] = int(raw["panel_port"])
+                if raw.get("bridge_port"):
+                    config["bridge_port"] = int(raw["bridge_port"])
                 if raw.get("cloud_host"):
                     config["cloud_host"] = str(raw["cloud_host"]).strip()
                 if raw.get("cloud_port"):

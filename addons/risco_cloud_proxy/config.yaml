@@ -1,5 +1,5 @@
 name: "Risco Cloud Proxy"
-version: "1.0.2"
+version: "1.0.3"
 slug: "risco_cloud_proxy"
 image: "ghcr.io/pergolafabio/{arch}-addon-risco_cloud_proxy"
 description: "Standalone transparent TCP proxy between a Risco alarm panel, Risco Cloud (including CS software), and Home Assistant local integration."
@@ -11,17 +11,16 @@ arch:
 init: false
 startup: services
 boot: auto
-ports:
-  33000/tcp: 33000
-  1000/tcp: 1000
-ports_description:
-  33000/tcp: "Incoming Risco panel connection port (Cloud Proxy)"
-  1000/tcp: "Local bridge port for Home Assistant Risco integration (Local mode)"
+host_network: true
 options:
+  panel_port: 33000
+  bridge_port: 1000
   cloud_host: "www.riscocloud.com"
   cloud_port: 33000
   log_level: "info"
 schema:
+  panel_port: port
+  bridge_port: port
   cloud_host: str
   cloud_port: port
   log_level: list(debug|info|warn|error)
