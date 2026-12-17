@@ -1,10 +1,17 @@
 """Config flow for Risco integration."""
 
+import asyncio
 from collections.abc import Mapping
 import logging
 from typing import Any, override
 
-import probatio
+try:
+    import probatio
+except ImportError:  # Fallback for Home Assistant versions prior to probatio
+    import voluptuous as probatio  # type: ignore[no-redef]
+
+    if not hasattr(probatio, "Secret"):
+        probatio.Secret = lambda key: key  # type: ignore[attr-defined]
 from pyrisco import CannotConnectError, RiscoCloud, RiscoLocal, UnauthorizedError
 
 from homeassistant.components.alarm_control_panel import AlarmControlPanelState
@@ -175,8 +182,6 @@ class RiscoConfigFlow(ConfigFlow, domain=DOMAIN):
             except CannotConnectError as ex:
                 _LOGGER.debug("Panel not ready via proxy add-on yet: %s", ex)
                 # Check if the add-on bridge TCP port itself is reachable
-                import asyncio
-
                 try:
                     async with asyncio.timeout(3):
                         _, writer = await asyncio.open_connection(

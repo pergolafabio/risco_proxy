@@ -19,7 +19,7 @@ import re
 import signal
 import socket
 
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 OPTIONS_PATH = Path("/data/options.json")
 
 START = 0x02
@@ -479,9 +479,10 @@ class StandaloneRiscoProxy:
             )
             for task in pending:
                 task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
             for task in done:
-                exc = task.exception()
-                if exc is not None:
+                if not task.cancelled() and (exc := task.exception()) is not None:
                     raise exc
         except TimeoutError:
             self.log.error(
@@ -490,6 +491,8 @@ class StandaloneRiscoProxy:
             )
         except OSError as err:
             self.log.warn("Panel <=> Cloud", f"Socket connection closed due to error: {err}")
+        except Exception as err:
+            self.log.error("Panel <=> Cloud", f"Unexpected session error: {err}")
         finally:
             if self._panel_writer is panel_writer:
                 self._panel_writer = None
@@ -497,15 +500,15 @@ class StandaloneRiscoProxy:
                     "Panel <=> Cloud",
                     f"Panel session ({peer}) ended — waiting for panel to reconnect...",
                 )
+                # Close active HA bridge socket only if this was the active panel session
+                if self._bridge_writer is not None and not self._bridge_writer.is_closing():
+                    self._bridge_writer.close()
             if self._cloud_writer is cloud_writer:
                 self._cloud_writer = None
             if cloud_writer is not None and not cloud_writer.is_closing():
                 cloud_writer.close()
             if not panel_writer.is_closing():
                 panel_writer.close()
-            # Also close active HA bridge socket so HA detects panel loss promptly
-            if self._bridge_writer is not None and not self._bridge_writer.is_closing():
-                self._bridge_writer.close()
 
     async def _handle_bridge(
         self,
@@ -599,13 +602,20 @@ class StandaloneRiscoProxy:
 
                 # Non-0x13 frame (local / RMT protocol)
                 forward_to_bridge = self._inspect_panel_local_frame(frame)
+                bridge = self._bridge_writer
                 if (
                     forward_to_bridge
                     and bridge is not None
                     and not bridge.is_closing()
                 ):
-                    bridge.write(frame)
-                    await bridge.drain()
+                    try:
+                        bridge.write(frame)
+                        await bridge.drain()
+                    except OSError as err:
+                        self.log.debug(
+                            "Panel => HA",
+                            f"Bridge disconnected while mirroring frame: {err}",
+                        )
 
     async def _pipe_cloud_to_panel(
         self,

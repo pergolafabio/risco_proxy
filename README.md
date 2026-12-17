@@ -44,6 +44,7 @@ Running the proxy as an **Add-on** keeps the `Panel ↔ Risco Cloud` TCP connect
    ```text
    /addons/risco_cloud_proxy/
    ├── build.yaml
+   ├── CHANGELOG.md
    ├── config.yaml
    ├── Dockerfile
    ├── proxy_addon.py

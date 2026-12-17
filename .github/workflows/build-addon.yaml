@@ -12,6 +12,13 @@ on:
       - published
   workflow_dispatch:
 
+concurrency:
+  group: build-addon-${{ github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 permissions:
   contents: read
   packages: write

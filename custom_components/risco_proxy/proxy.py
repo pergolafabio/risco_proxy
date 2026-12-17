@@ -100,9 +100,16 @@ class RiscoProxyServer:
         )
         self.bridge_port = self._bridge_server.sockets[0].getsockname()[1]
 
-        self._panel_server = await asyncio.start_server(
-            self._handle_panel_connection, self.listen_host, self.listen_port
-        )
+        try:
+            self._panel_server = await asyncio.start_server(
+                self._handle_panel_connection, self.listen_host, self.listen_port
+            )
+        except OSError:
+            self._bridge_server.close()
+            await self._bridge_server.wait_closed()
+            self._bridge_server = None
+            self.bridge_port = 0
+            raise
         _LOGGER.info(
             "Risco proxy listening on %s:%s -> %s:%s (local bridge port %s)",
             self.listen_host,
@@ -186,6 +193,8 @@ class RiscoProxyServer:
             )
             for task in pending:
                 task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
         except OSError as err:
             _LOGGER.warning("Risco Cloud connection error: %s", err)
         finally:
@@ -215,9 +224,12 @@ class RiscoProxyServer:
                 frames = _extract_dle_frames(bridge_buf)
                 bridge = self._bridge_writer
                 if bridge is not None and not bridge.is_closing():
-                    for frame in frames:
-                        if len(frame) >= 2 and frame[1] == CLOUD_FLAG:
-                            continue
-                        _LOGGER.debug("panel->bridge (%d bytes)", len(frame))
-                        bridge.write(frame)
-                    await bridge.drain()
+                    try:
+                        for frame in frames:
+                            if len(frame) >= 2 and frame[1] == CLOUD_FLAG:
+                                continue
+                            _LOGGER.debug("panel->bridge (%d bytes)", len(frame))
+                            bridge.write(frame)
+                        await bridge.drain()
+                    except OSError as err:
+                        _LOGGER.debug("Bridge write error: %s", err)

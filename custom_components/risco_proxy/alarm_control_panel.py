@@ -245,6 +245,9 @@ class RiscoLocalAlarm(RiscoAlarm):
     async def async_added_to_hass(self) -> None:
         """Subscribe to updates."""
         self._partition_updates[self._partition_id] = self.async_write_ha_state
+        self.async_on_remove(
+            lambda: self._partition_updates.pop(self._partition_id, None)
+        )
 
     @override
     async def _call_alarm_method(self, method: str, *args: Any) -> None:

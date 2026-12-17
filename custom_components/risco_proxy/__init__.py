@@ -100,23 +100,33 @@ async def _async_setup_local_entry(
 
     proxy_server: RiscoProxyServer | None = None
     if data.get(CONF_TYPE) == TYPE_PROXY:
+        listen_host = data.get(CONF_LISTEN_HOST, DEFAULT_LISTEN_HOST)
+        listen_port = data.get(CONF_LISTEN_PORT, DEFAULT_LISTEN_PORT)
+        host_label = f"{listen_host}:{listen_port}"
         proxy_key = f"{entry.entry_id}_proxy"
         domain_data = hass.data.setdefault(DOMAIN, {})
         proxy_server = domain_data.get(proxy_key)
         if proxy_server is None:
             proxy_server = RiscoProxyServer(
-                listen_host=data.get(CONF_LISTEN_HOST, DEFAULT_LISTEN_HOST),
-                listen_port=data.get(CONF_LISTEN_PORT, DEFAULT_LISTEN_PORT),
+                listen_host=listen_host,
+                listen_port=listen_port,
                 cloud_host=data.get(CONF_CLOUD_HOST, DEFAULT_CLOUD_HOST),
                 cloud_port=data.get(CONF_CLOUD_PORT, DEFAULT_CLOUD_PORT),
             )
-            await proxy_server.start()
+            try:
+                await proxy_server.start()
+            except OSError as err:
+                raise ConfigEntryNotReady(
+                    f"Cannot bind port {listen_port} (already in use — stop the Add-on "
+                    f"or other service using port {listen_port})"
+                ) from err
             domain_data[proxy_key] = proxy_server
         host = "127.0.0.1"
         port = proxy_server.bridge_port
     else:
         host = data[CONF_HOST]
         port = data[CONF_PORT]
+        host_label = f"{host}:{port}"
 
     risco = RiscoLocal(
         host,
@@ -133,6 +143,8 @@ async def _async_setup_local_entry(
     async def _disconnect_at_stop(event: Event) -> None:
         # Entries are not unloaded at shutdown; this also stops a connect() in progress.
         await risco.disconnect()
+        if proxy := hass.data.get(DOMAIN, {}).pop(f"{entry.entry_id}_proxy", None):
+            await proxy.stop()
 
     entry.async_on_unload(
         hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _disconnect_at_stop)
@@ -172,7 +184,7 @@ async def _async_setup_local_entry(
             _LOGGER.warning(
                 "Lost connection to Risco panel for entry %s (host: %s): %s",
                 entry.title,
-                data.get(CONF_HOST, "unknown"),
+                host_label,
                 error,
             )
             _LOGGER.debug("Disconnected from panel. Reloading integration")
@@ -183,13 +195,13 @@ async def _async_setup_local_entry(
             _LOGGER.warning(
                 "Risco keep-alive timeout for entry %s (host: %s)",
                 entry.title,
-                data.get(CONF_HOST, "unknown"),
+                host_label,
             )
         elif isinstance(error, OperationError):
             _LOGGER.warning(
                 "Risco panel problem for entry %s (host: %s): %s",
                 entry.title,
-                data.get(CONF_HOST, "unknown"),
+                host_label,
                 error,
             )
         else:
@@ -281,7 +293,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: RiscoConfigEntry) -> No
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: RiscoConfigEntry) -> None:
-    """Remove the stored last event timestamp."""
+    """Remove the stored last event timestamp and stop any pending proxy server."""
+    if proxy_server := hass.data.get(DOMAIN, {}).pop(f"{entry.entry_id}_proxy", None):
+        await proxy_server.stop()
     await last_event_store(hass, entry.entry_id).async_remove()
 
 

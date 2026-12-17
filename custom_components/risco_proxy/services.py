@@ -2,7 +2,10 @@
 
 from enum import StrEnum
 
-import probatio
+try:
+    import probatio
+except ImportError:  # Fallback for Home Assistant versions prior to probatio
+    import voluptuous as probatio  # type: ignore[no-redef]
 
 from homeassistant.const import CommonServiceArgument
 from homeassistant.core import HomeAssistant, ServiceCall, callback
