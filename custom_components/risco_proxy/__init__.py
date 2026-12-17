@@ -80,7 +80,7 @@ def is_local(entry: RiscoConfigEntry) -> bool:
 
 def zone_update_signal(zone_id: int) -> str:
     """Return a signal for the dispatch of a zone update."""
-    return f"risco_zone_update_{zone_id}"
+    return f"{DOMAIN}_zone_update_{zone_id}"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: RiscoConfigEntry) -> None:

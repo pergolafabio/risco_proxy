@@ -1,0 +1,13 @@
+configuration:
+  cloud_host:
+    name: Risco Cloud Host
+    description: Hostname or IP address of the upstream Risco Cloud server (default www.riscocloud.com).
+  cloud_port:
+    name: Risco Cloud Port
+    description: TCP port of the upstream Risco Cloud server (default 33000).
+  log_level:
+    name: Log Level
+    description: Controls log verbosity. Sensitive data (PINs, passwords, Panel IDs) is always masked.
+network:
+  33000/tcp: Incoming Risco panel TCP port (point your Risco panel or router NAT rule here)
+  1000/tcp: Local bridge TCP port (connect Home Assistant Risco integration in Local mode here)

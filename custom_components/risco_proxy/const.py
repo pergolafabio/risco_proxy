@@ -2,12 +2,12 @@
 
 from homeassistant.components.alarm_control_panel import AlarmControlPanelState
 
-DOMAIN = "risco"
+DOMAIN = "risco_proxy"
 
-RISCO_EVENT = "risco_event"
+RISCO_EVENT = "risco_proxy_event"
 
-DATA_COORDINATOR = "risco"
-EVENTS_COORDINATOR = "risco_events"
+DATA_COORDINATOR = "risco_proxy"
+EVENTS_COORDINATOR = "risco_proxy_events"
 
 SCAN_INTERVAL = 30
 DEFAULT_CONCURRENCY = 4
@@ -27,7 +27,7 @@ DEFAULT_CLOUD_PORT = 33000
 
 MAX_COMMUNICATION_DELAY = 3
 
-SYSTEM_UPDATE_SIGNAL = "risco_system_update"
+SYSTEM_UPDATE_SIGNAL = "risco_proxy_system_update"
 CONF_CODE_ARM_REQUIRED = "code_arm_required"
 CONF_CODE_DISARM_REQUIRED = "code_disarm_required"
 CONF_RISCO_STATES_TO_HA = "risco_states_to_ha"

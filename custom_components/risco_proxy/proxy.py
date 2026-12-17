@@ -7,6 +7,68 @@ import logging
 
 _LOGGER = logging.getLogger(__name__)
 
+START = 0x02
+END = 0x03
+DLE = 0x10
+CLOUD_FLAG = 0x13
+
+
+def _extract_dle_frames(buf: bytearray) -> list[bytes]:
+    """Extract complete 0x02..0x03 frames while honoring 0x10 (DLE) byte escaping."""
+    frames: list[bytes] = []
+    while buf:
+        i = 0
+        n = len(buf)
+        start_idx = -1
+        while i < n:
+            b = buf[i]
+            if b == DLE:
+                if i + 1 >= n:
+                    if i > 0:
+                        del buf[:i]
+                    return frames
+                i += 2
+                continue
+            if b == START:
+                start_idx = i
+                break
+            i += 1
+
+        if start_idx == -1:
+            buf.clear()
+            return frames
+        if start_idx > 0:
+            del buf[:start_idx]
+
+        j = 1
+        n = len(buf)
+        completed = False
+        while j < n:
+            b = buf[j]
+            if b == DLE:
+                if j + 1 >= n:
+                    return frames
+                j += 2
+                continue
+            if b == START:
+                del buf[:j]
+                j = 1
+                n = len(buf)
+                continue
+            if b == END:
+                frames.append(bytes(buf[: j + 1]))
+                del buf[: j + 1]
+                completed = True
+                break
+            j += 1
+
+        if not completed:
+            if len(buf) > 16384:
+                buf.clear()
+            return frames
+
+    return frames
+
 
 class RiscoProxyServer:
     """Bridges a Risco panel to Risco Cloud while allowing local RiscoLocal access."""
@@ -72,14 +134,17 @@ class RiscoProxyServer:
         writer: asyncio.StreamWriter,
     ) -> None:
         """Forward bytes from local RiscoLocal client to the connected panel."""
+        old_bridge = self._bridge_writer
         self._bridge_writer = writer
+        if old_bridge is not None and old_bridge is not writer and not old_bridge.is_closing():
+            old_bridge.close()
         try:
             while not self._stopped:
                 chunk = await reader.read(4096)
                 if not chunk:
                     break
                 if self._panel_writer is not None and not self._panel_writer.is_closing():
-                    _LOGGER.debug("bridge->panel (%d bytes): %r", len(chunk), chunk)
+                    _LOGGER.debug("bridge->panel (%d bytes)", len(chunk))
                     self._panel_writer.write(chunk)
                     await self._panel_writer.drain()
         except asyncio.CancelledError:
@@ -87,7 +152,8 @@ class RiscoProxyServer:
         except OSError as err:
             _LOGGER.debug("Bridge connection error: %s", err)
         finally:
-            self._bridge_writer = None
+            if self._bridge_writer is writer:
+                self._bridge_writer = None
             if not writer.is_closing():
                 writer.close()
 
@@ -99,7 +165,10 @@ class RiscoProxyServer:
         """Forward traffic between the Risco panel, Risco Cloud, and local bridge."""
         peer = panel_writer.get_extra_info("peername")
         _LOGGER.info("Risco panel connected from %s", peer)
+        old_panel = self._panel_writer
         self._panel_writer = panel_writer
+        if old_panel is not None and old_panel is not panel_writer and not old_panel.is_closing():
+            old_panel.close()
 
         cloud_writer: asyncio.StreamWriter | None = None
         try:
@@ -120,7 +189,8 @@ class RiscoProxyServer:
         except OSError as err:
             _LOGGER.warning("Risco Cloud connection error: %s", err)
         finally:
-            self._panel_writer = None
+            if self._panel_writer is panel_writer:
+                self._panel_writer = None
             if cloud_writer is not None and not cloud_writer.is_closing():
                 cloud_writer.close()
             if not panel_writer.is_closing():
@@ -140,27 +210,14 @@ class RiscoProxyServer:
                 break
             writer.write(chunk)
             await writer.drain()
-            if (
-                mirror_to_bridge
-                and self._bridge_writer is not None
-                and not self._bridge_writer.is_closing()
-            ):
+            if mirror_to_bridge:
                 bridge_buf.extend(chunk)
-                while True:
-                    start = bridge_buf.find(b"\x02")
-                    if start == -1:
-                        bridge_buf.clear()
-                        break
-                    if start > 0:
-                        del bridge_buf[:start]
-                    end = bridge_buf.find(b"\x03", 1)
-                    if end == -1:
-                        if len(bridge_buf) > 8192:
-                            bridge_buf.clear()
-                        break
-                    frame = bytes(bridge_buf[: end + 1])
-                    del bridge_buf[: end + 1]
-                    if not frame.startswith(b"\x02\x13"):
-                        _LOGGER.debug("panel->bridge (%d bytes): %r", len(frame), frame)
-                        self._bridge_writer.write(frame)
-                        await self._bridge_writer.drain()
+                frames = _extract_dle_frames(bridge_buf)
+                bridge = self._bridge_writer
+                if bridge is not None and not bridge.is_closing():
+                    for frame in frames:
+                        if len(frame) >= 2 and frame[1] == CLOUD_FLAG:
+                            continue
+                        _LOGGER.debug("panel->bridge (%d bytes)", len(frame))
+                        bridge.write(frame)
+                    await bridge.drain()

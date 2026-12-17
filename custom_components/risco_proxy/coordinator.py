@@ -25,7 +25,7 @@ _LOGGER = logging.getLogger(__name__)
 def last_event_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     """Return the store holding the timestamp of the last fetched event."""
     return Store(
-        hass, LAST_EVENT_STORAGE_VERSION, f"risco_{entry_id}_last_event_timestamp"
+        hass, LAST_EVENT_STORAGE_VERSION, f"{DOMAIN}_{entry_id}_last_event_timestamp"
     )
 
 

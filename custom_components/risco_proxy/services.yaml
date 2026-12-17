@@ -4,7 +4,7 @@ set_time:
       required: true
       selector:
         config_entry:
-          integration: risco
+          integration: risco_proxy
     time:
       required: false
       selector:
