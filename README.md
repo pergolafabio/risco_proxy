@@ -37,6 +37,7 @@ Running the proxy as a **Local Add-on** keeps the `Panel ↔ Risco Cloud` TCP co
 2. Copy the [`addons/risco_cloud_proxy`](./addons/risco_cloud_proxy) folder into your Home Assistant `/addons/` directory so the path on Home Assistant is:
    ```text
    /addons/risco_cloud_proxy/
+   ├── build.yaml
    ├── config.yaml
    ├── Dockerfile
    ├── proxy_addon.py
