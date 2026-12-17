@@ -62,17 +62,12 @@ Running the proxy as an **Add-on** keeps the `Panel ↔ Risco Cloud` TCP connect
 2. Enable **Start on boot** and **Watchdog**, then click **Start**.
 3. Open the add-on **Log** tab—within ~2 minutes (once your panel is pointed to `<HA_IP>:33000`, see [Connecting Your Risco Panel](#connecting-your-risco-panel-to-the-proxy)), you will see the panel and Risco Cloud connect.
 
-### Step 3: Connect Home Assistant Directly (Local Mode)
+### Step 3: Connect Home Assistant Directly
 
-1. Go to **Settings → Devices & Services → Add Integration** and select either:
-   - **Risco** *(the official built-in Home Assistant core integration — recommended when using the Local Add-on)*, or
-   - **Risco Cloud Proxy** *(this HACS custom integration, domain `risco_proxy` — safe to install alongside the core integration without conflict)*.
-2. Choose **Local Risco Panel**.
-3. Enter:
-   - **Host**: `127.0.0.1`
-   - **Port**: `1000` *(why `1000`? Port `33000` is already bound for the incoming alarm panel connection, while `1000` is the add-on's local bridge port for Home Assistant—matching Risco's standard local port and the pre-filled default in Home Assistant's dialog. You can change this port anytime in the add-on's Network configuration.)*
-   - **PIN**: Your Risco panel user PIN
-4. Submit—Home Assistant connects **immediately**, and future Home Assistant restarts reconnect in under a second without waiting for the panel.
+1. Go to **Settings → Devices & Services → Add Integration**:
+   - If using **Risco Cloud Proxy** *(this HACS custom integration)*: select **Built-in Proxy Server (with Add-on)** — **Host** (`127.0.0.1`) and **Port** (`1000`) are **already pre-filled**, so you only need to enter your **PIN**!
+   - *(Or, if using the official built-in Home Assistant **Risco** integration: select **Local Risco Panel** and enter Host `127.0.0.1`, Port `1000`, and your **PIN**.)*
+2. Submit—Home Assistant connects **immediately**, and future Home Assistant restarts reconnect in under a second without waiting for the panel.
 
 ### Example Add-on Logs (Sensitive Data Automatically Masked)
 
@@ -108,7 +103,7 @@ If you run **Home Assistant Container / Core** (without the Home Assistant Add-o
 1. Open **HACS** → **Integrations** → **⋮ (top right)** → **Custom repositories**.
 2. Add `https://github.com/pergolafabio/risco_proxy` with category **Integration**.
 3. Install **Risco Cloud Proxy** and **restart Home Assistant**.
-4. Go to **Settings → Devices & Services → Add Integration → Risco Cloud Proxy** → choose **Risco Cloud Proxy**:
+4. Go to **Settings → Devices & Services → Add Integration → Risco Cloud Proxy** → choose **Built-in Proxy Server (without Add-on)**:
    - **Listen Host**: `0.0.0.0` (default)
    - **Listen Port**: `33000` (default)
    - **Cloud Host**: `www.riscocloud.com` (default)

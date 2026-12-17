@@ -1,27 +1,34 @@
 {
   "config": {
     "abort": {
-      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
-      "reauth_successful": "[%key:common::config_flow::abort::reauth_successful%]"
+      "already_configured": "Device is already configured",
+      "reauth_successful": "Re-authentication was successful"
     },
     "error": {
-      "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
-      "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
-      "unknown": "[%key:common::config_flow::error::unknown%]"
+      "cannot_connect": "Failed to connect",
+      "invalid_auth": "Invalid authentication",
+      "unknown": "Unexpected error"
     },
     "step": {
       "cloud": {
         "data": {
-          "password": "[%key:common::config_flow::data::password%]",
-          "pin": "[%key:common::config_flow::data::pin%]",
-          "username": "[%key:common::config_flow::data::username%]"
+          "password": "Password",
+          "pin": "PIN",
+          "username": "Username"
         }
       },
       "local": {
         "data": {
-          "host": "[%key:common::config_flow::data::host%]",
-          "pin": "[%key:common::config_flow::data::pin%]",
-          "port": "[%key:common::config_flow::data::port%]"
+          "host": "Host",
+          "pin": "PIN",
+          "port": "Port"
+        }
+      },
+      "proxy_addon": {
+        "data": {
+          "host": "Host (Add-on bridge)",
+          "port": "Port (Add-on bridge)",
+          "pin": "PIN"
         }
       },
       "proxy": {
@@ -36,8 +43,9 @@
       "user": {
         "menu_options": {
           "cloud": "Risco Cloud (recommended)",
-          "local": "Local Risco Panel",
-          "proxy": "Risco Cloud Proxy"
+          "local": "Local only",
+          "proxy_addon": "Built-in Proxy Server (with Add-on)",
+          "proxy": "Built-in Proxy Server (without Add-on)"
         }
       }
     }
@@ -93,10 +101,10 @@
     "step": {
       "ha_to_risco": {
         "data": {
-          "armed_away": "[%key:component::alarm_control_panel::entity_component::_::state::armed_away%]",
-          "armed_custom_bypass": "[%key:component::alarm_control_panel::entity_component::_::state::armed_custom_bypass%]",
-          "armed_home": "[%key:component::alarm_control_panel::entity_component::_::state::armed_home%]",
-          "armed_night": "[%key:component::alarm_control_panel::entity_component::_::state::armed_night%]"
+          "armed_away": "Armed away",
+          "armed_custom_bypass": "Armed custom bypass",
+          "armed_home": "Armed home",
+          "armed_night": "Armed night"
         },
         "description": "Select what state to set your Risco alarm to when arming the Home Assistant alarm control panel",
         "title": "Map Home Assistant states to Risco states"

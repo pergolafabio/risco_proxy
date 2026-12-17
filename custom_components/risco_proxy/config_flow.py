@@ -64,6 +64,13 @@ LOCAL_SCHEMA = probatio.Schema(
         probatio.Required(probatio.Secret(CONF_PIN)): str,
     }
 )
+PROXY_ADDON_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(CONF_HOST, default="127.0.0.1"): str,
+        probatio.Required(CONF_PORT, default=1000): int,
+        probatio.Required(probatio.Secret(CONF_PIN)): str,
+    }
+)
 PROXY_SCHEMA = probatio.Schema(
     {
         probatio.Required(CONF_LISTEN_HOST, default=DEFAULT_LISTEN_HOST): str,
@@ -152,7 +159,62 @@ class RiscoConfigFlow(ConfigFlow, domain=DOMAIN):
         """Handle the initial step."""
         return self.async_show_menu(
             step_id="user",
-            menu_options=["cloud", "local", "proxy"],
+            menu_options=["cloud", "local", "proxy_addon", "proxy"],
+        )
+
+    async def async_step_proxy_addon(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Configure connection to the standalone Risco Cloud Proxy Add-on."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                info = await validate_local_input(self.hass, user_input)
+            except UnauthorizedError:
+                errors["base"] = "invalid_auth"
+            except CannotConnectError as ex:
+                _LOGGER.debug("Panel not ready via proxy add-on yet: %s", ex)
+                # Check if the add-on bridge TCP port itself is reachable
+                import asyncio
+
+                try:
+                    async with asyncio.timeout(3):
+                        _, writer = await asyncio.open_connection(
+                            user_input[CONF_HOST], user_input[CONF_PORT]
+                        )
+                        writer.close()
+                        await writer.wait_closed()
+                except (TimeoutError, OSError):
+                    errors["base"] = "cannot_connect"
+                else:
+                    # Add-on is running, just waiting for panel's initial connection
+                    return self.async_create_entry(
+                        title=f"Risco Proxy Add-on ({user_input[CONF_PORT]})",
+                        data={
+                            **user_input,
+                            CONF_TYPE: TYPE_LOCAL,
+                            CONF_COMMUNICATION_DELAY: 0,
+                        },
+                    )
+            except Exception:
+                _LOGGER.exception("Unexpected exception")
+                errors["base"] = "unknown"
+            else:
+                await self.async_set_unique_id(info["title"])
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(
+                    title=info["title"],
+                    data={
+                        **user_input,
+                        CONF_TYPE: TYPE_LOCAL,
+                        CONF_COMMUNICATION_DELAY: info["comm_delay"],
+                    },
+                )
+
+        return self.async_show_form(
+            step_id="proxy_addon",
+            data_schema=PROXY_ADDON_SCHEMA,
+            errors=errors,
         )
 
     async def async_step_proxy(
