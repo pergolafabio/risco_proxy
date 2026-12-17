@@ -18,7 +18,7 @@ import re
 import signal
 import socket
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 OPTIONS_PATH = Path("/data/options.json")
 
 START = 0x02

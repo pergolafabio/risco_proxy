@@ -1,6 +1,7 @@
 name: "Risco Cloud Proxy"
-version: "1.0.1"
+version: "1.0.2"
 slug: "risco_cloud_proxy"
+image: "ghcr.io/pergolafabio/{arch}-addon-risco_cloud_proxy"
 description: "Standalone transparent TCP proxy between a Risco alarm panel, Risco Cloud (including CS software), and Home Assistant local integration."
 url: "https://github.com/pergolafabio/risco_proxy"
 arch:

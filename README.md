@@ -18,23 +18,29 @@ Single-socket Risco IP modules (such as LightSYS / Agility / ProSYS single-socke
 
 ## Choose Your Setup
 
-This repository includes **two ways** to run the proxy (because Home Assistant does not allow a single repository URL to act as both a HACS integration repo and an Add-on Store repo at the same time):
-
 | Setup | Best For | Home Assistant Restart Delay |
 | --- | --- | --- |
-| **Option 1: Local Add-on + Local Integration (Recommended)** | **Home Assistant OS / Supervised** | **0 seconds** (Add-on container stays running when HA restarts, so the panel never disconnects) |
+| **Option 1: Standalone Add-on + Local Integration (Recommended)** | **Home Assistant OS / Supervised** (pre-built multi-arch image on `ghcr.io` — installs in seconds) | **0 seconds** (Add-on container stays running when HA restarts, so the panel never disconnects) |
 | **Option 2: Built-in HACS Custom Integration Proxy** | **Home Assistant Container / Core** (no Add-on Store) | **Up to ~2 minutes** (Proxy restarts with HA, so the panel waits for its watchdog timer to reconnect) |
 
 ---
 
-## Option 1 (Recommended): Standalone Local Add-on — Zero Restart Delay
+## Option 1 (Recommended): Standalone Add-on — Zero Restart Delay
 
-Running the proxy as a **Local Add-on** keeps the `Panel ↔ Risco Cloud` TCP connection alive independently of Home Assistant Core restarts. Once running, Home Assistant connects directly in **Local Risco Panel** mode (`127.0.0.1:1000`) with **zero waiting time**—using either this integration or even the **official built-in Home Assistant Risco integration**.
+Running the proxy as an **Add-on** keeps the `Panel ↔ Risco Cloud` TCP connection alive independently of Home Assistant Core restarts. Container images for `amd64`, `aarch64`, and `armv7` are **pre-built on GitHub Actions (`ghcr.io`)**, so Home Assistant downloads the ready-made image in seconds instead of building locally.
 
-### Step 1: Copy the Local Add-on Folder
+### Step 1: Add & Install the Add-on (Store Repository or Local Copy)
 
-1. Download or clone this repository.
-2. Copy the [`addons/risco_cloud_proxy`](./addons/risco_cloud_proxy) folder into your Home Assistant `/addons/` directory so the path on Home Assistant is:
+**Method 1A — Direct Add-on Store Repository (Easiest, Automatic Updates):**
+1. In Home Assistant, go to **Settings → Add-ons (Apps) → Add-on Store**.
+2. Click **⋮ (top right) → Repositories** and add:
+   ```text
+   https://github.com/pergolafabio/risco_proxy
+   ```
+3. Find **Risco Cloud Proxy** in the Add-on Store and click **Install** *(pulls the pre-built `ghcr.io` image in seconds)*.
+
+**Method 1B — Manual Local Add-on Copy:**
+1. Copy the [`addons/risco_cloud_proxy`](./addons/risco_cloud_proxy) folder into `/addons/risco_cloud_proxy` on Home Assistant (via Samba `\\<HA_IP>\addons\risco_cloud_proxy`, SSH/SCP, or Studio Code Server):
    ```text
    /addons/risco_cloud_proxy/
    ├── build.yaml
@@ -48,16 +54,13 @@ Running the proxy as a **Local Add-on** keeps the `Panel ↔ Risco Cloud` TCP co
    └── translations/
        └── en.yaml
    ```
-   *(You can copy this folder using the **Samba share** add-on at `\\<HA_IP>\addons\risco_cloud_proxy`, **SSH / SCP**, or **Studio Code Server**.)*
+2. Go to **Settings → Add-ons (Apps) → Add-on Store → ⋮ (top right) → Check for updates**, then click **Risco Cloud Proxy** under **Local add-ons** → **Install** *(also pulls the pre-built `ghcr.io` image directly without building locally)*.
 
-### Step 2: Install & Start the Local Add-on
+### Step 2: Start the Add-on
 
-1. In Home Assistant, go to **Settings → Add-ons (Apps) → Add-on Store**.
-2. Click **⋮ (top right) → Check for updates** to refresh local add-ons.
-3. Under **Local add-ons**, click **Risco Cloud Proxy** → **Install**.
-4. *(Important)* If you previously configured a **`Risco Proxy (33000)`** entry inside the custom integration, delete or disable that integration entry first so port `33000` is free.
-5. Enable **Start on boot** and **Watchdog**, then click **Start**.
-6. Open the add-on **Log** tab—within ~2 minutes (once your panel is pointed to `<HA_IP>:33000`, see [Connecting Your Risco Panel](#connecting-your-risco-panel-to-the-proxy)), you will see the panel and Risco Cloud connect.
+1. *(Important)* If you previously configured a **`Risco Proxy (33000)`** entry inside the custom integration, delete or disable that integration entry first so port `33000` is free.
+2. Enable **Start on boot** and **Watchdog**, then click **Start**.
+3. Open the add-on **Log** tab—within ~2 minutes (once your panel is pointed to `<HA_IP>:33000`, see [Connecting Your Risco Panel](#connecting-your-risco-panel-to-the-proxy)), you will see the panel and Risco Cloud connect.
 
 ### Step 3: Connect Home Assistant Directly (Local Mode)
 
