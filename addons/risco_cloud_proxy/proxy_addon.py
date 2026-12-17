@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from datetime import datetime
+import errno
 import json
 import os
 from pathlib import Path
@@ -18,7 +19,7 @@ import re
 import signal
 import socket
 
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 OPTIONS_PATH = Path("/data/options.json")
 
 START = 0x02
@@ -330,14 +331,67 @@ class StandaloneRiscoProxy:
         self._logged_ready = False
         self._waiting_RMT_ack_id = None
 
-    async def start(self) -> None:
+    async def start(self, stop_event: asyncio.Event | None = None) -> bool:
+        """Bind both listeners, retrying cleanly if a port is temporarily in use."""
         self._stopped = False
-        self._bridge_server = await asyncio.start_server(
-            self._handle_bridge, self.bridge_host, self.bridge_port, reuse_address=True
-        )
-        self._panel_server = await asyncio.start_server(
-            self._handle_panel, self.panel_host, self.panel_port, reuse_address=True
-        )
+        logged_conflict = False
+        while not self._stopped and (stop_event is None or not stop_event.is_set()):
+            try:
+                self._panel_server = await asyncio.start_server(
+                    self._handle_panel,
+                    self.panel_host,
+                    self.panel_port,
+                )
+            except OSError as err:
+                if err.errno in (errno.EADDRINUSE, 10048):
+                    if not logged_conflict:
+                        self.log.error(
+                            "Proxy",
+                            f"Port {self.panel_port} is already in use by another add-on or integration "
+                            f"(for example Risco MQTT Local). Stop the other service — retrying every 5s...",
+                        )
+                        logged_conflict = True
+                    if await self._wait_or_stop(stop_event, 5.0):
+                        return False
+                    continue
+                self.log.error(
+                    "Proxy",
+                    f"Failed to bind panel listener on {self.panel_host}:{self.panel_port}: {err}",
+                )
+                return False
+
+            try:
+                self._bridge_server = await asyncio.start_server(
+                    self._handle_bridge,
+                    self.bridge_host,
+                    self.bridge_port,
+                )
+            except OSError as err:
+                self._panel_server.close()
+                await self._panel_server.wait_closed()
+                self._panel_server = None
+                if err.errno in (errno.EADDRINUSE, 10048):
+                    if not logged_conflict:
+                        self.log.error(
+                            "Proxy",
+                            f"Local bridge port {self.bridge_port} is already in use on this host. "
+                            f"Free port {self.bridge_port} or change bridge_port — retrying every 5s...",
+                        )
+                        logged_conflict = True
+                    if await self._wait_or_stop(stop_event, 5.0):
+                        return False
+                    continue
+                self.log.error(
+                    "Proxy",
+                    f"Failed to bind bridge listener on {self.bridge_host}:{self.bridge_port}: {err}",
+                )
+                return False
+
+            break
+
+        if self._panel_server is None or self._bridge_server is None:
+            return False
+
         self.log.info(
             "Proxy",
             f"Panel listener ready on {self.panel_host}:{self.panel_port} "
@@ -351,6 +405,20 @@ class StandaloneRiscoProxy:
             "Proxy",
             "Waiting for incoming Risco panel connection (can take up to 2 minutes)...",
         )
+        return True
+
+    @staticmethod
+    async def _wait_or_stop(stop_event: asyncio.Event | None, delay: float) -> bool:
+        """Sleep up to delay seconds; return True if stop_event fired."""
+        if stop_event is None:
+            await asyncio.sleep(delay)
+            return False
+        try:
+            async with asyncio.timeout(delay):
+                await stop_event.wait()
+            return True
+        except TimeoutError:
+            return False
 
     async def stop(self) -> None:
         self._stopped = True
@@ -771,9 +839,9 @@ async def main() -> None:
             # Windows fallback for local testing
             pass
 
-    await proxy.start()
     try:
-        await stop_event.wait()
+        if await proxy.start(stop_event):
+            await stop_event.wait()
     finally:
         await proxy.stop()
 
