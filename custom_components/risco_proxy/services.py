@@ -7,6 +7,7 @@ try:
 except ImportError:  # Fallback for Home Assistant versions prior to probatio
     import voluptuous as probatio  # type: ignore[no-redef]
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CommonServiceArgument
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
@@ -40,6 +41,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
             service_call.data[CommonServiceArgument.CONFIG_ENTRY_ID],
         )
         time = service_call.data.get(RiscoServiceArgument.TIME)
+
+        if entry.state is not ConfigEntryState.LOADED:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="entry_not_loaded",
+            )
 
         # Validate config entry is local (not cloud)
         if not (local_data := entry.runtime_data.local_data):

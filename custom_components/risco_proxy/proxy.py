@@ -177,19 +177,35 @@ class RiscoProxyServer:
         if old_panel is not None and old_panel is not panel_writer and not old_panel.is_closing():
             old_panel.close()
 
+        cloud_reader: asyncio.StreamReader | None = None
         cloud_writer: asyncio.StreamWriter | None = None
         try:
-            cloud_reader, cloud_writer = await asyncio.open_connection(
-                self.cloud_host, self.cloud_port
-            )
-            p2c = asyncio.create_task(
-                self._pipe(panel_reader, cloud_writer, mirror_to_bridge=True)
-            )
-            c2p = asyncio.create_task(
-                self._pipe(cloud_reader, panel_writer, mirror_to_bridge=False)
-            )
+            try:
+                async with asyncio.timeout(15):
+                    cloud_reader, cloud_writer = await asyncio.open_connection(
+                        self.cloud_host, self.cloud_port
+                    )
+            except (TimeoutError, OSError) as err:
+                _LOGGER.warning(
+                    "Risco Cloud unreachable (%s:%s: %s) — continuing in local-only mode",
+                    self.cloud_host,
+                    self.cloud_port,
+                    err,
+                )
+
+            tasks = [
+                asyncio.create_task(
+                    self._pipe(panel_reader, cloud_writer, mirror_to_bridge=True)
+                )
+            ]
+            if cloud_reader is not None:
+                tasks.append(
+                    asyncio.create_task(
+                        self._pipe(cloud_reader, panel_writer, mirror_to_bridge=False)
+                    )
+                )
             _, pending = await asyncio.wait(
-                [p2c, c2p], return_when=asyncio.FIRST_COMPLETED
+                tasks, return_when=asyncio.FIRST_COMPLETED
             )
             for task in pending:
                 task.cancel()
@@ -208,7 +224,7 @@ class RiscoProxyServer:
     async def _pipe(
         self,
         reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
+        writer: asyncio.StreamWriter | None,
         *,
         mirror_to_bridge: bool,
     ) -> None:
@@ -217,8 +233,9 @@ class RiscoProxyServer:
             chunk = await reader.read(4096)
             if not chunk:
                 break
-            writer.write(chunk)
-            await writer.drain()
+            if writer is not None and not writer.is_closing():
+                writer.write(chunk)
+                await writer.drain()
             if mirror_to_bridge:
                 bridge_buf.extend(chunk)
                 frames = _extract_dle_frames(bridge_buf)

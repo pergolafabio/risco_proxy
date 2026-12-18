@@ -2,6 +2,20 @@
 
 All notable changes to **Risco Cloud Proxy** (both the Home Assistant Integration and the Standalone Add-on) are documented in this file.
 
+## [v0.3.0] — Add-on v1.1.0 (2026-12-18)
+
+### Added & Hardened
+- **Live Panel-Wait Status Heartbeat (`proxy_addon.py`)**: Logs periodic status updates every 30s while waiting for an incoming panel connection so the Add-on Log tab always shows live progress.
+- **Self-Healing Application Inactivity Watchdog (`idle_timeout: 180`s)**: Automatically resets silently stalled panel or Risco Cloud sockets if 0 bytes arrive for 3 minutes, preventing overnight cloud socket hangs.
+- **Internet / Cloud-Outage Local Resilience (`proxy_addon.py` & `proxy.py`)**: If Risco Cloud or DNS is unreachable during an ISP outage, keeps the panel session alive in local-only mode so Home Assistant continues monitoring and controlling the alarm on the LAN.
+- **Cloud/CS Command-ID Isolation (`proxy_addon.py`)**: Tracks Home Assistant's pending command IDs (`1..49`) so concurrent iRisco Cloud or Configuration Software (CS) sessions do not collide with `pyrisco` slots while keeping all real-time `>=50` zone/partition push updates flowing to Home Assistant.
+- **Local PIN Re-Authentication & `⋮ → Reconfigure` (`config_flow.py`, `__init__.py`)**:
+  - If an entry added while offline has an invalid PIN once the Add-on/panel connects, Home Assistant now raises `ConfigEntryAuthFailed` and offers a 1-click **Reauthenticate** prompt to fix the PIN.
+  - Added full **`⋮ → Reconfigure`** UI support across all entry modes (`with Add-on`, `without Add-on`, `Local only`, and `Risco Cloud`) to update Name, Host, Ports, or PIN anytime without deleting entities or automations.
+  - Automatically backfills `unique_id` once an offline-added entry connects for the first time, and validates loaded state in `risco_proxy.set_time`.
+
+---
+
 ## [v0.2.8] — Add-on v1.0.6 (2026-12-18)
 
 ### Improved

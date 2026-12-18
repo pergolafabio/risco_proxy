@@ -26,7 +26,6 @@ from homeassistant.const import (
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
-    ConfigEntryError,
     ConfigEntryNotReady,
 )
 from homeassistant.helpers import config_validation as cv
@@ -162,10 +161,19 @@ async def _async_setup_local_entry(
             f"Waiting for Risco panel / Proxy Add-on at {host_label} ({error})"
         ) from error
     except UnauthorizedError as error:
-        raise ConfigEntryError(
+        raise ConfigEntryAuthFailed(
             translation_domain=DOMAIN,
             translation_key="local_unauthorized",
         ) from error
+
+    if entry.unique_id is None and risco.id:
+        existing_ids = {
+            e.unique_id
+            for e in hass.config_entries.async_entries(DOMAIN)
+            if e.entry_id != entry.entry_id and e.unique_id
+        }
+        if risco.id not in existing_ids:
+            hass.config_entries.async_update_entry(entry, unique_id=risco.id)
 
     if proxy_server is not None:
         async def _stop_proxy() -> None:

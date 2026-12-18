@@ -91,6 +91,11 @@ PROXY_SCHEMA = probatio.Schema(
         probatio.Required(probatio.Secret(CONF_PIN)): str,
     }
 )
+REAUTH_LOCAL_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(probatio.Secret(CONF_PIN)): str,
+    }
+)
 HA_STATES = [
     AlarmControlPanelState.ARMED_AWAY.value,
     AlarmControlPanelState.ARMED_HOME.value,
@@ -305,9 +310,173 @@ class RiscoConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
     ) -> ConfigFlowResult:
-        """Handle configuration by re-auth."""
-        self._reauth_entry = await self.async_set_unique_id(entry_data[CONF_USERNAME])
+        """Handle configuration by re-auth (both Cloud and Local/Proxy PIN)."""
+        self._reauth_entry = self.hass.config_entries.async_get_entry(
+            self.context["entry_id"]
+        )
+        if entry_data.get(CONF_TYPE) in (TYPE_LOCAL, TYPE_PROXY):
+            return await self.async_step_reauth_local()
+        if CONF_USERNAME in entry_data:
+            await self.async_set_unique_id(entry_data[CONF_USERNAME])
         return await self.async_step_cloud()
+
+    async def async_step_reauth_local(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Update PIN for a local or proxied Risco panel entry."""
+        if user_input is not None and self._reauth_entry is not None:
+            new_data = {**self._reauth_entry.data, CONF_PIN: user_input[CONF_PIN]}
+            self.hass.config_entries.async_update_entry(
+                self._reauth_entry, data=new_data
+            )
+            await self.hass.config_entries.async_reload(self._reauth_entry.entry_id)
+            return self.async_abort(reason="reauth_successful")
+
+        return self.async_show_form(
+            step_id="reauth_local",
+            data_schema=REAUTH_LOCAL_SCHEMA,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Allow reconfiguring host, ports, name, or PIN without deleting entities."""
+        entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
+        if entry is None:
+            return self.async_abort(reason="unknown")
+
+        entry_type = entry.data.get(CONF_TYPE)
+        errors: dict[str, str] = {}
+
+        if entry_type == TYPE_PROXY:
+            if user_input is not None:
+                custom_name = str(user_input.get(CONF_NAME, "")).strip()
+                new_data: dict[str, Any] = {
+                    CONF_TYPE: TYPE_PROXY,
+                    CONF_LISTEN_HOST: user_input[CONF_LISTEN_HOST],
+                    CONF_LISTEN_PORT: user_input[CONF_LISTEN_PORT],
+                    CONF_CLOUD_HOST: user_input[CONF_CLOUD_HOST],
+                    CONF_CLOUD_PORT: user_input[CONF_CLOUD_PORT],
+                    CONF_PIN: user_input[CONF_PIN],
+                }
+                if custom_name:
+                    new_data[CONF_NAME] = custom_name
+                self.hass.config_entries.async_update_entry(
+                    entry,
+                    title=custom_name or f"Risco Proxy ({user_input[CONF_LISTEN_PORT]})",
+                    data=new_data,
+                )
+                await self.hass.config_entries.async_reload(entry.entry_id)
+                return self.async_abort(reason="reconfigure_successful")
+
+            schema = probatio.Schema(
+                {
+                    probatio.Optional(
+                        CONF_NAME, default=entry.data.get(CONF_NAME, "")
+                    ): str,
+                    probatio.Required(
+                        CONF_LISTEN_HOST,
+                        default=entry.data.get(CONF_LISTEN_HOST, DEFAULT_LISTEN_HOST),
+                    ): str,
+                    probatio.Required(
+                        CONF_LISTEN_PORT,
+                        default=entry.data.get(CONF_LISTEN_PORT, DEFAULT_LISTEN_PORT),
+                    ): int,
+                    probatio.Required(
+                        CONF_CLOUD_HOST,
+                        default=entry.data.get(CONF_CLOUD_HOST, DEFAULT_CLOUD_HOST),
+                    ): str,
+                    probatio.Required(
+                        CONF_CLOUD_PORT,
+                        default=entry.data.get(CONF_CLOUD_PORT, DEFAULT_CLOUD_PORT),
+                    ): int,
+                    probatio.Required(
+                        probatio.Secret(CONF_PIN),
+                        default=entry.data.get(CONF_PIN, ""),
+                    ): str,
+                }
+            )
+            return self.async_show_form(step_id="reconfigure", data_schema=schema)
+
+        if entry_type == TYPE_LOCAL:
+            if user_input is not None:
+                custom_name = str(user_input.get(CONF_NAME, "")).strip()
+                new_data = {
+                    **entry.data,
+                    CONF_HOST: user_input[CONF_HOST],
+                    CONF_PORT: user_input[CONF_PORT],
+                    CONF_PIN: user_input[CONF_PIN],
+                }
+                if custom_name:
+                    new_data[CONF_NAME] = custom_name
+                else:
+                    new_data.pop(CONF_NAME, None)
+                self.hass.config_entries.async_update_entry(
+                    entry,
+                    title=custom_name or entry.title,
+                    data=new_data,
+                )
+                await self.hass.config_entries.async_reload(entry.entry_id)
+                return self.async_abort(reason="reconfigure_successful")
+
+            schema = probatio.Schema(
+                {
+                    probatio.Optional(
+                        CONF_NAME, default=entry.data.get(CONF_NAME, "")
+                    ): str,
+                    probatio.Required(
+                        CONF_HOST, default=entry.data.get(CONF_HOST, "127.0.0.1")
+                    ): str,
+                    probatio.Required(
+                        CONF_PORT, default=entry.data.get(CONF_PORT, 1000)
+                    ): int,
+                    probatio.Required(
+                        probatio.Secret(CONF_PIN),
+                        default=entry.data.get(CONF_PIN, ""),
+                    ): str,
+                }
+            )
+            return self.async_show_form(step_id="reconfigure", data_schema=schema)
+
+        # Cloud entry reconfigure
+        if user_input is not None:
+            try:
+                info = await validate_cloud_input(self.hass, user_input)
+            except CannotConnectError:
+                errors["base"] = "cannot_connect"
+            except UnauthorizedError:
+                errors["base"] = "invalid_auth"
+            except Exception:
+                _LOGGER.exception("Unexpected exception")
+                errors["base"] = "unknown"
+            else:
+                self.hass.config_entries.async_update_entry(
+                    entry,
+                    title=info["title"],
+                    data=user_input,
+                    unique_id=user_input[CONF_USERNAME],
+                )
+                await self.hass.config_entries.async_reload(entry.entry_id)
+                return self.async_abort(reason="reconfigure_successful")
+
+        schema = probatio.Schema(
+            {
+                probatio.Required(
+                    CONF_USERNAME, default=entry.data.get(CONF_USERNAME, "")
+                ): str,
+                probatio.Required(
+                    probatio.Secret(CONF_PASSWORD),
+                    default=entry.data.get(CONF_PASSWORD, ""),
+                ): str,
+                probatio.Required(
+                    probatio.Secret(CONF_PIN),
+                    default=entry.data.get(CONF_PIN, ""),
+                ): str,
+            }
+        )
+        return self.async_show_form(
+            step_id="reconfigure", data_schema=schema, errors=errors
+        )
 
     async def async_step_local(
         self, user_input: dict[str, Any] | None = None

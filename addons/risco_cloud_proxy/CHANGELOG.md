@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- **Live Panel-Wait Heartbeat**: Logs periodic status lines (`Still waiting for incoming Risco panel connection on port 33000 (30s elapsed)...`) every 30 seconds while no panel is connected so logs never look frozen.
+- **Self-Healing Inactivity Watchdog (`idle_timeout: 180`s)**: Automatically resets silently frozen Risco Cloud or panel sockets if 0 bytes arrive for 3 minutes so the panel and cloud establish a fresh connection.
+- **ISP / Cloud Outage Local Resilience**: If Risco Cloud or internet/DNS is unreachable when the panel connects, keeps the panel connection open in local-only mode so Home Assistant stays operational on your LAN.
+- **Concurrent Cloud/CS Command-Slot Isolation**: Tracks Home Assistant in-flight command IDs (`1..49`) so concurrent iRisco app or Configuration Software (CS) remote sessions never collide with Home Assistant's `CLOCK` keep-alive slots while still delivering all real-time `>=50` zone and partition push updates.
+
 ## 1.0.6
 
 - **Live Port-Retry Logging**: Log a fresh timestamped retry line every 5 seconds while waiting for an occupied port (`33000` or `1000`) to become free, so progress is clearly visible in the Add-on Log tab.

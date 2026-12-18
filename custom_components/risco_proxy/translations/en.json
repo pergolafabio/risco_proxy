@@ -2,7 +2,9 @@
   "config": {
     "abort": {
       "already_configured": "Device is already configured",
-      "reauth_successful": "Re-authentication was successful"
+      "reauth_successful": "Re-authentication was successful",
+      "reconfigure_successful": "Reconfiguration was successful",
+      "unknown": "Unexpected error"
     },
     "error": {
       "cannot_connect": "Failed to connect",
@@ -40,6 +42,28 @@
           "listen_port": "Listen port",
           "cloud_host": "Cloud host",
           "cloud_port": "Cloud port",
+          "pin": "PIN"
+        }
+      },
+      "reauth_local": {
+        "title": "Re-authenticate Risco Panel",
+        "description": "Enter the updated Risco panel PIN.",
+        "data": {
+          "pin": "PIN"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Risco Cloud Proxy",
+        "data": {
+          "name": "Name (optional)",
+          "host": "Host",
+          "port": "Port",
+          "listen_host": "Listen host",
+          "listen_port": "Listen port",
+          "cloud_host": "Cloud host",
+          "cloud_port": "Cloud port",
+          "username": "Username",
+          "password": "Password",
           "pin": "PIN"
         }
       },
@@ -93,8 +117,11 @@
     }
   },
   "exceptions": {
+    "entry_not_loaded": {
+      "message": "The Risco panel entry is not currently connected."
+    },
     "local_unauthorized": {
-      "message": "Failed to authenticate with the local Risco panel"
+      "message": "Failed to authenticate with the local Risco panel — check your PIN."
     },
     "not_local_entry": {
       "message": "This service only works with local Risco connections."

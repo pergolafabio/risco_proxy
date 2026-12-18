@@ -12,8 +12,11 @@ Single-socket Risco IP modules only allow **one active TCP connection** at a tim
 
 | Option | Default | Description |
 | --- | --- | --- |
+| `panel_port` | `33000` | Incoming TCP port where your Risco alarm panel connects. |
+| `bridge_port` | `1000` | Local TCP bridge port for Home Assistant's Risco integration. |
 | `cloud_host` | `www.riscocloud.com` | Upstream Risco Cloud server hostname. |
 | `cloud_port` | `33000` | Upstream Risco Cloud TCP port. |
+| `idle_timeout` | `180` | Self-healing inactivity timeout in seconds (resets stalled cloud/panel sockets if 0 bytes arrive for 3 minutes; `0` disables). |
 | `log_level` | `info` | Log verbosity (`debug`, `info`, `warn`, `error`). Sensitive values (`RMT=******`, `RID=****`) are always masked. |
 
 ## Network Ports

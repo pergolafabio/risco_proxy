@@ -11,6 +11,9 @@ configuration:
   cloud_port:
     name: Risco Cloud Port
     description: TCP port of the upstream Risco Cloud server (default 33000).
+  idle_timeout:
+    name: Connection Inactivity Timeout (seconds)
+    description: Automatically resets frozen panel/cloud connections if 0 bytes arrive for this many seconds (default 180s; set 0 to disable).
   log_level:
     name: Log Level
     description: Controls log verbosity. Sensitive data (PINs, passwords, Panel IDs) is always masked.

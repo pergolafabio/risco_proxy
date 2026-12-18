@@ -18,8 +18,9 @@ from pathlib import Path
 import re
 import signal
 import socket
+import time
 
-VERSION = "1.0.6"
+VERSION = "1.1.0"
 OPTIONS_PATH = Path("/data/options.json")
 
 START = 0x02
@@ -164,13 +165,9 @@ class PassiveRiscoDecoder:
         )
         if encrypted and self._pseudo_buffer is not None:
             limit = len(self._pseudo_buffer)
-            raw = bytes(
-                b ^ self._pseudo_buffer[idx]
-                for idx, b in enumerate(escaped)
-                if idx < limit
-            )
             if len(escaped) > limit:
                 return None, "", False
+            raw = bytes(b ^ self._pseudo_buffer[idx] for idx, b in enumerate(escaped))
         else:
             raw = escaped
 
@@ -212,7 +209,6 @@ def extract_dle_frames(buf: bytearray) -> list[bytes]:
             b = buf[i]
             if b == DLE:
                 if i + 1 >= n:
-                    # Wait for escaped byte in next read
                     if i > 0:
                         del buf[:i]
                     return frames
@@ -237,12 +233,10 @@ def extract_dle_frames(buf: bytearray) -> list[bytes]:
             b = buf[j]
             if b == DLE:
                 if j + 1 >= n:
-                    # Frame ends mid-escape; wait for more data
                     return frames
                 j += 2
                 continue
             if b == START:
-                # Previous frame was aborted; resync at new unescaped START
                 del buf[:j]
                 j = 1
                 n = len(buf)
@@ -299,6 +293,8 @@ class StandaloneRiscoProxy:
         cloud_host: str,
         cloud_port: int,
         logger: ProxyLogger,
+        idle_timeout: float = 180.0,
+        wait_log_interval: float = 30.0,
     ) -> None:
         self.panel_host = panel_host
         self.panel_port = panel_port
@@ -307,6 +303,8 @@ class StandaloneRiscoProxy:
         self.cloud_host = cloud_host
         self.cloud_port = cloud_port
         self.log = logger
+        self.idle_timeout = idle_timeout
+        self.wait_log_interval = wait_log_interval
 
         self._decoder = PassiveRiscoDecoder()
         self._panel_server: asyncio.AbstractServer | None = None
@@ -314,15 +312,18 @@ class StandaloneRiscoProxy:
         self._panel_writer: asyncio.StreamWriter | None = None
         self._cloud_writer: asyncio.StreamWriter | None = None
         self._bridge_writer: asyncio.StreamWriter | None = None
+        self._wait_monitor_task: asyncio.Task[None] | None = None
+        self._waiting_since: float = 0.0
         self._stopped = False
 
-        # Session milestone flags to keep [info] logs concise and readable
+        # Session milestone & command ownership tracking
         self._logged_zones_discovery = False
         self._logged_partitions_discovery = False
         self._logged_outputs_discovery = False
         self._logged_ready = False
         self._waiting_RMT_ack_id: int | None = None
         self._cloud_rmt_active = False
+        self._ha_pending_ids: set[int] = set()
 
     def _reset_ha_milestones(self) -> None:
         self._logged_zones_discovery = False
@@ -330,9 +331,10 @@ class StandaloneRiscoProxy:
         self._logged_outputs_discovery = False
         self._logged_ready = False
         self._waiting_RMT_ack_id = None
+        self._ha_pending_ids.clear()
 
     async def start(self, stop_event: asyncio.Event | None = None) -> bool:
-        """Bind both listeners, retrying cleanly if a port is temporarily in use."""
+        """Bind both listeners, retrying cleanly every 5s if a port is temporarily in use."""
         self._stopped = False
         while not self._stopped and (stop_event is None or not stop_event.is_set()):
             try:
@@ -387,20 +389,44 @@ class StandaloneRiscoProxy:
         if self._panel_server is None or self._bridge_server is None:
             return False
 
+        bound_panel_port = self._panel_server.sockets[0].getsockname()[1]
+        bound_bridge_port = self._bridge_server.sockets[0].getsockname()[1]
         self.log.info(
             "Proxy",
-            f"Panel listener ready on {self.panel_host}:{self.panel_port} "
+            f"Panel listener ready on {self.panel_host}:{bound_panel_port} "
             f"=> {self.cloud_host}:{self.cloud_port}",
         )
         self.log.info(
             "Proxy",
-            f"Local Home Assistant bridge ready on {self.bridge_host}:{self.bridge_port}",
+            f"Local Home Assistant bridge ready on {self.bridge_host}:{bound_bridge_port}",
         )
         self.log.info(
             "Proxy",
             "Waiting for incoming Risco panel connection (can take up to 2 minutes)...",
         )
+        self._waiting_since = time.monotonic()
+        if self.wait_log_interval > 0:
+            self._wait_monitor_task = asyncio.create_task(
+                self._panel_wait_heartbeat(bound_panel_port)
+            )
         return True
+
+    async def _panel_wait_heartbeat(self, bound_panel_port: int) -> None:
+        """Emit periodic status lines while waiting for the panel so logs never look frozen."""
+        try:
+            while not self._stopped:
+                await asyncio.sleep(self.wait_log_interval)
+                if self._stopped:
+                    break
+                if self._panel_writer is None or self._panel_writer.is_closing():
+                    elapsed = round(time.monotonic() - self._waiting_since)
+                    self.log.info(
+                        "Proxy",
+                        f"Still waiting for incoming Risco panel connection on port "
+                        f"{bound_panel_port} ({elapsed}s elapsed)...",
+                    )
+        except asyncio.CancelledError:
+            return
 
     @staticmethod
     async def _wait_or_stop(stop_event: asyncio.Event | None, delay: float) -> bool:
@@ -418,12 +444,27 @@ class StandaloneRiscoProxy:
     async def stop(self) -> None:
         self._stopped = True
         self.log.info("Proxy", "Shutting down Risco Cloud Proxy...")
-        for writer in (self._bridge_writer, self._cloud_writer, self._panel_writer):
-            if writer is not None and not writer.is_closing():
-                writer.close()
+        if self._wait_monitor_task is not None:
+            self._wait_monitor_task.cancel()
+            await asyncio.gather(self._wait_monitor_task, return_exceptions=True)
+            self._wait_monitor_task = None
+
+        writers = [
+            w
+            for w in (self._bridge_writer, self._cloud_writer, self._panel_writer)
+            if w is not None and not w.is_closing()
+        ]
         self._bridge_writer = None
         self._cloud_writer = None
         self._panel_writer = None
+        for writer in writers:
+            writer.close()
+        for writer in writers:
+            try:
+                async with asyncio.timeout(1.0):
+                    await writer.wait_closed()
+            except Exception:
+                pass
 
         for srv in (self._bridge_server, self._panel_server):
             if srv is not None:
@@ -446,31 +487,47 @@ class StandaloneRiscoProxy:
         old_cloud = self._cloud_writer
         self._panel_writer = panel_writer
         self._cloud_writer = None
+        self._cloud_rmt_active = False
         for old in (old_panel, old_cloud):
             if old is not None and not old.is_closing():
                 old.close()
 
+        cloud_reader: asyncio.StreamReader | None = None
         cloud_writer: asyncio.StreamWriter | None = None
         try:
-            async with asyncio.timeout(15):
-                cloud_reader, cloud_writer = await asyncio.open_connection(
-                    self.cloud_host, self.cloud_port
+            try:
+                async with asyncio.timeout(15):
+                    cloud_reader, cloud_writer = await asyncio.open_connection(
+                        self.cloud_host, self.cloud_port
+                    )
+                enable_tcp_keepalive(cloud_writer)
+                self._cloud_writer = cloud_writer
+                self.log.info(
+                    "Proxy => Cloud",
+                    f"Connected to Risco Cloud ({self.cloud_host}:{self.cloud_port})",
                 )
-            enable_tcp_keepalive(cloud_writer)
-            self._cloud_writer = cloud_writer
-            self.log.info(
-                "Proxy => Cloud",
-                f"Connected to Risco Cloud ({self.cloud_host}:{self.cloud_port})",
-            )
+            except (TimeoutError, OSError) as err:
+                # Offline / ISP outage resilience: keep local HA bridge working even if Cloud is unreachable!
+                self.log.warn(
+                    "Proxy => Cloud",
+                    f"Risco Cloud unreachable ({self.cloud_host}:{self.cloud_port}: {err}) — "
+                    f"continuing in local-only mode so Home Assistant stays operational",
+                )
 
-            p2c = asyncio.create_task(
-                self._pipe_panel_to_cloud(panel_reader, cloud_writer)
-            )
-            c2p = asyncio.create_task(
-                self._pipe_cloud_to_panel(cloud_reader, panel_writer)
-            )
+            tasks = [
+                asyncio.create_task(
+                    self._pipe_panel_to_cloud(panel_reader, cloud_writer)
+                )
+            ]
+            if cloud_reader is not None and cloud_writer is not None:
+                tasks.append(
+                    asyncio.create_task(
+                        self._pipe_cloud_to_panel(cloud_reader, panel_writer)
+                    )
+                )
+
             done, pending = await asyncio.wait(
-                [p2c, c2p], return_when=asyncio.FIRST_COMPLETED
+                tasks, return_when=asyncio.FIRST_COMPLETED
             )
             for task in pending:
                 task.cancel()
@@ -479,11 +536,6 @@ class StandaloneRiscoProxy:
             for task in done:
                 if not task.cancelled() and (exc := task.exception()) is not None:
                     raise exc
-        except TimeoutError:
-            self.log.error(
-                "Proxy => Cloud",
-                f"Timed out connecting to Risco Cloud ({self.cloud_host}:{self.cloud_port})",
-            )
         except OSError as err:
             self.log.warn("Panel <=> Cloud", f"Socket connection closed due to error: {err}")
         except Exception as err:
@@ -491,6 +543,7 @@ class StandaloneRiscoProxy:
         finally:
             if self._panel_writer is panel_writer:
                 self._panel_writer = None
+                self._waiting_since = time.monotonic()
                 self.log.warn(
                     "Panel <=> Cloud",
                     f"Panel session ({peer}) ended — waiting for panel to reconnect...",
@@ -541,7 +594,7 @@ class StandaloneRiscoProxy:
                 panel.write(chunk)
                 await panel.drain()
 
-                # 2. Passive inspection for clean redacted logging
+                # 2. Passive inspection for clean redacted logging & cmd_id tracking
                 inspect_buf.extend(chunk)
                 for frame in extract_dle_frames(inspect_buf):
                     self._log_ha_to_panel_frame(frame)
@@ -552,9 +605,15 @@ class StandaloneRiscoProxy:
         finally:
             if self._bridge_writer is writer:
                 self._bridge_writer = None
+                self._ha_pending_ids.clear()
+                tunnel_note = (
+                    "panel <=> cloud tunnel stays open"
+                    if self._panel_writer is not None and not self._panel_writer.is_closing()
+                    else "waiting for panel connection"
+                )
                 self.log.info(
                     "HA => Proxy",
-                    "Home Assistant disconnected from local bridge (panel <=> cloud tunnel stays open)",
+                    f"Home Assistant disconnected from local bridge ({tunnel_note})",
                 )
             if not writer.is_closing():
                 writer.close()
@@ -562,28 +621,41 @@ class StandaloneRiscoProxy:
     async def _pipe_panel_to_cloud(
         self,
         panel_reader: asyncio.StreamReader,
-        cloud_writer: asyncio.StreamWriter,
+        cloud_writer: asyncio.StreamWriter | None,
     ) -> None:
         bridge_buf = bytearray()
         logged_cloud_active = False
         while not self._stopped:
-            chunk = await panel_reader.read(4096)
+            try:
+                if self.idle_timeout > 0:
+                    async with asyncio.timeout(self.idle_timeout):
+                        chunk = await panel_reader.read(4096)
+                else:
+                    chunk = await panel_reader.read(4096)
+            except TimeoutError:
+                self.log.warn(
+                    "Panel => Proxy",
+                    f"No data received from panel for {self.idle_timeout:g}s — "
+                    f"resetting connection so panel reconnects fresh",
+                )
+                break
+
             if not chunk:
                 self.log.warn("Panel => Proxy", "Panel closed the TCP connection (EOF)")
                 break
 
-            # 1. Raw byte passthrough to Risco Cloud (100% untouched)
-            cloud_writer.write(chunk)
-            await cloud_writer.drain()
+            # 1. Raw byte passthrough to Risco Cloud when connected (100% untouched)
+            if cloud_writer is not None and not cloud_writer.is_closing():
+                cloud_writer.write(chunk)
+                await cloud_writer.drain()
 
             # 2. Extract DLE-escaped frames for passive logging & local HA bridge filtering
             bridge_buf.extend(chunk)
             frames = extract_dle_frames(bridge_buf)
-            bridge = self._bridge_writer
 
             for frame in frames:
                 if len(frame) >= 2 and frame[1] == CLOUD_FLAG:
-                    if not logged_cloud_active:
+                    if cloud_writer is not None and not logged_cloud_active:
                         logged_cloud_active = True
                         self.log.info(
                             "Panel <=> Cloud",
@@ -619,7 +691,20 @@ class StandaloneRiscoProxy:
     ) -> None:
         inspect_buf = bytearray()
         while not self._stopped:
-            chunk = await cloud_reader.read(4096)
+            try:
+                if self.idle_timeout > 0:
+                    async with asyncio.timeout(self.idle_timeout):
+                        chunk = await cloud_reader.read(4096)
+                else:
+                    chunk = await cloud_reader.read(4096)
+            except TimeoutError:
+                self.log.warn(
+                    "Cloud => Proxy",
+                    f"No data received from Risco Cloud for {self.idle_timeout:g}s — "
+                    f"resetting connection so panel & cloud reconnect fresh",
+                )
+                break
+
             if not chunk:
                 self.log.warn("Cloud => Proxy", "Risco Cloud closed the TCP connection (EOF)")
                 break
@@ -640,12 +725,10 @@ class StandaloneRiscoProxy:
                     self._log_cloud_rmt_frame(frame)
 
     def _inspect_panel_local_frame(self, frame: bytes) -> bool:
-        """Passively decode a non-0x13 panel frame, log safely, and decide if HA can read it."""
+        """Passively decode a non-0x13 panel frame, log safely, and decide if HA should receive it."""
         try:
-            # Before Panel ID is learned, look for plaintext <id>RID=<hex>
             cmd_id, cmd_str, crc_ok = self._decoder.decode(frame)
             if not crc_ok:
-                # If we haven't learned panel_id yet and frame is encrypted, still pass it
                 if not self._decoder.has_panel_id:
                     return True
                 self.log.debug(
@@ -664,11 +747,14 @@ class StandaloneRiscoProxy:
                     )
                 except ValueError:
                     pass
+                if cmd_id is not None:
+                    self._ha_pending_ids.discard(cmd_id)
                 return True
 
             safe_cmd = sanitize_command(cmd_str)
             if self._waiting_RMT_ack_id is not None and cmd_id == self._waiting_RMT_ack_id:
                 self._waiting_RMT_ack_id = None
+                self._ha_pending_ids.discard(cmd_id)
                 if cmd_str == "ACK":
                     self.log.info(
                         "Panel => HA",
@@ -678,8 +764,9 @@ class StandaloneRiscoProxy:
 
             # Error codes returned by panel (e.g. N06, N19)
             if cmd_str[:1] in ("N", "B") and cmd_str[1:3].isdigit():
+                if cmd_id is not None:
+                    self._ha_pending_ids.discard(cmd_id)
                 if cmd_str.startswith("N19"):
-                    # N19 = Device doesn't exist (normal during initial zone/output discovery)
                     self.log.debug(
                         "Panel => HA",
                         f"Command[{cmd_id}] Discovery boundary reached ({safe_cmd})",
@@ -691,7 +778,7 @@ class StandaloneRiscoProxy:
                     )
                 return True
 
-            # Unsolicited push updates from panel (cmd_id >= 50)
+            # Unsolicited push updates from panel (cmd_id >= 50): always deliver to HA
             if cmd_id is not None and cmd_id >= 50:
                 if cmd_str.startswith("PSTT"):
                     self.log.info("Panel => HA", f"Partition status update [{cmd_id}]: {safe_cmd}")
@@ -705,11 +792,21 @@ class StandaloneRiscoProxy:
                     self.log.debug("Panel => HA", f"Push[{cmd_id}]: {safe_cmd}")
                 return True
 
-            # Regular command replies
+            # Command replies (1..49): if a remote Cloud/CS session is active, avoid
+            # feeding Cloud/CS-owned command replies into pyrisco's slot table
+            if cmd_id is not None and 1 <= cmd_id <= 49:
+                if cmd_id in self._ha_pending_ids:
+                    self._ha_pending_ids.discard(cmd_id)
+                elif self._cloud_rmt_active:
+                    self.log.debug(
+                        "Panel => Cloud",
+                        f"RemoteReply[{cmd_id}] kept on Cloud/CS channel ({safe_cmd})",
+                    )
+                    return False
+
             self.log.debug("Panel => HA", f"Reply[{cmd_id}]: {safe_cmd}")
             return True
         except Exception:
-            # Never break forwarding on logging errors
             return True
 
     def _log_ha_to_panel_frame(self, frame: bytes) -> None:
@@ -719,6 +816,9 @@ class StandaloneRiscoProxy:
             if not crc_ok:
                 self.log.debug("HA => Panel", f"Forwarded raw command ({len(frame)} bytes)")
                 return
+
+            if cmd_id is not None and 1 <= cmd_id <= 49:
+                self._ha_pending_ids.add(cmd_id)
 
             safe_cmd = sanitize_command(cmd_str)
             if cmd_str == "RID":
@@ -797,6 +897,7 @@ def load_config() -> dict[str, object]:
         "cloud_port": int(os.environ.get("CLOUD_PORT", "33000")),
         "panel_port": int(os.environ.get("PANEL_PORT", "33000")),
         "bridge_port": int(os.environ.get("BRIDGE_PORT", "1000")),
+        "idle_timeout": int(os.environ.get("IDLE_TIMEOUT", "180")),
         "log_level": os.environ.get("LOG_LEVEL", "info"),
     }
     if OPTIONS_PATH.is_file():
@@ -811,6 +912,8 @@ def load_config() -> dict[str, object]:
                     config["cloud_host"] = str(raw["cloud_host"]).strip()
                 if raw.get("cloud_port"):
                     config["cloud_port"] = int(raw["cloud_port"])
+                if raw.get("idle_timeout") is not None:
+                    config["idle_timeout"] = int(raw["idle_timeout"])
                 if raw.get("log_level"):
                     config["log_level"] = str(raw["log_level"]).strip().lower()
         except Exception as err:
@@ -821,9 +924,14 @@ def load_config() -> dict[str, object]:
 async def main() -> None:
     cfg = load_config()
     log_level = str(cfg["log_level"])
+    idle_timeout = float(int(cfg["idle_timeout"]))
     logger = ProxyLogger(log_level)
 
-    logger.info("Proxy", f"Starting Risco Cloud Proxy Add-on v{VERSION} (log_level={log_level})")
+    logger.info(
+        "Proxy",
+        f"Starting Risco Cloud Proxy Add-on v{VERSION} "
+        f"(log_level={log_level}, idle_timeout={int(idle_timeout)}s)",
+    )
 
     proxy = StandaloneRiscoProxy(
         panel_host="0.0.0.0",
@@ -833,6 +941,7 @@ async def main() -> None:
         cloud_host=str(cfg["cloud_host"]),
         cloud_port=int(cfg["cloud_port"]),
         logger=logger,
+        idle_timeout=idle_timeout,
     )
 
     stop_event = asyncio.Event()
@@ -841,7 +950,6 @@ async def main() -> None:
         try:
             loop.add_signal_handler(sig, stop_event.set)
         except NotImplementedError:
-            # Windows fallback for local testing
             pass
 
     try:
