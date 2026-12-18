@@ -13,6 +13,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
+from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -85,9 +86,13 @@ async def async_setup_entry(
             )
         )
 
+        custom_name = config_entry.data.get(CONF_NAME)
         system_entities = (
             RiscoSystemBinarySensor(
-                local_data.system.id, local_data.system.system, entity_description
+                local_data.system.id,
+                local_data.system.system,
+                entity_description,
+                custom_name=custom_name,
             )
             for entity_description in SYSTEM_ENTITY_DESCRIPTIONS
         )
@@ -199,6 +204,8 @@ class RiscoSystemBinarySensor(BinarySensorEntity):
         system_id: str,
         system: System,
         entity_description: BinarySensorEntityDescription,
+        *,
+        custom_name: str | None = None,
     ) -> None:
         """Init the sensor."""
         self._system = system
@@ -207,7 +214,7 @@ class RiscoSystemBinarySensor(BinarySensorEntity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, system_id)},
             manufacturer="Risco",
-            name=system.name,
+            name=custom_name or system.name,
         )
         self.entity_description = entity_description
 

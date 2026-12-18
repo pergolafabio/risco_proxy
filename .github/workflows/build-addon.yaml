@@ -7,9 +7,6 @@ on:
     paths:
       - "addons/risco_cloud_proxy/**"
       - ".github/workflows/build-addon.yaml"
-  release:
-    types:
-      - published
   workflow_dispatch:
 
 concurrency:

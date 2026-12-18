@@ -2,6 +2,14 @@
 
 All notable changes to **Risco Cloud Proxy** (both the Home Assistant Integration and the Standalone Add-on) are documented in this file.
 
+## [v0.2.7] (2026-12-18)
+
+### Added & Improved
+- **Offline Add-on Setup Support (`config_flow.py`, `__init__.py`)**: **Built-in Proxy Server (with Add-on)** can now be added even while the Add-on is stopped or offline. Home Assistant creates the entry immediately, shows *"Waiting for Risco panel / Proxy Add-on at 127.0.0.1:1000"*, and automatically connects in the background as soon as the Add-on comes online (while still validating the PIN immediately when the Add-on and panel are already online).
+- **Optional Custom Name Field (`config_flow.py`, `binary_sensor.py`, `translations/en.json`)**: Added an optional **Name** field to the `Built-in Proxy Server (with Add-on)`, `Built-in Proxy Server (without Add-on)`, and `Local only` setup forms to customize the integration entry title and main system device name (falling back to the panel's own ID / `SYSLBL` if left blank).
+
+---
+
 ## [v0.2.6] — Add-on v1.0.5 (2026-12-17)
 
 ### Fixed & Hardened

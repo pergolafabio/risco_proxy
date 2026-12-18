@@ -19,6 +19,7 @@
       },
       "local": {
         "data": {
+          "name": "Name (optional)",
           "host": "Host",
           "pin": "PIN",
           "port": "Port"
@@ -26,6 +27,7 @@
       },
       "proxy_addon": {
         "data": {
+          "name": "Name (optional)",
           "host": "Host (Add-on bridge)",
           "port": "Port (Add-on bridge)",
           "pin": "PIN"
@@ -33,6 +35,7 @@
       },
       "proxy": {
         "data": {
+          "name": "Name (optional)",
           "listen_host": "Listen host",
           "listen_port": "Listen port",
           "cloud_host": "Cloud host",

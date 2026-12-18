@@ -158,7 +158,9 @@ async def _async_setup_local_entry(
                 f"Waiting for Risco panel to connect on port {proxy_server.listen_port} "
                 "(this can take up to 2 minutes)"
             ) from error
-        raise ConfigEntryNotReady from error
+        raise ConfigEntryNotReady(
+            f"Waiting for Risco panel / Proxy Add-on at {host_label} ({error})"
+        ) from error
     except UnauthorizedError as error:
         raise ConfigEntryError(
             translation_domain=DOMAIN,

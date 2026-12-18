@@ -18,6 +18,7 @@ from homeassistant.components.alarm_control_panel import AlarmControlPanelState
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import (
     CONF_HOST,
+    CONF_NAME,
     CONF_PASSWORD,
     CONF_PIN,
     CONF_PORT,
@@ -66,6 +67,7 @@ CLOUD_SCHEMA = probatio.Schema(
 )
 LOCAL_SCHEMA = probatio.Schema(
     {
+        probatio.Optional(CONF_NAME, default=""): str,
         probatio.Required(CONF_HOST): str,
         probatio.Required(CONF_PORT, default=1000): int,
         probatio.Required(probatio.Secret(CONF_PIN)): str,
@@ -73,6 +75,7 @@ LOCAL_SCHEMA = probatio.Schema(
 )
 PROXY_ADDON_SCHEMA = probatio.Schema(
     {
+        probatio.Optional(CONF_NAME, default=""): str,
         probatio.Required(CONF_HOST, default="127.0.0.1"): str,
         probatio.Required(CONF_PORT, default=1000): int,
         probatio.Required(probatio.Secret(CONF_PIN)): str,
@@ -80,6 +83,7 @@ PROXY_ADDON_SCHEMA = probatio.Schema(
 )
 PROXY_SCHEMA = probatio.Schema(
     {
+        probatio.Optional(CONF_NAME, default=""): str,
         probatio.Required(CONF_LISTEN_HOST, default=DEFAULT_LISTEN_HOST): str,
         probatio.Required(CONF_LISTEN_PORT, default=DEFAULT_LISTEN_PORT): int,
         probatio.Required(CONF_CLOUD_HOST, default=DEFAULT_CLOUD_HOST): str,
@@ -175,44 +179,66 @@ class RiscoConfigFlow(ConfigFlow, domain=DOMAIN):
         """Configure connection to the standalone Risco Cloud Proxy Add-on."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            custom_name = str(user_input.get(CONF_NAME, "")).strip()
+            entry_input = {k: v for k, v in user_input.items() if k != CONF_NAME}
+            if custom_name:
+                entry_input[CONF_NAME] = custom_name
+
+            host = entry_input[CONF_HOST]
+            port = entry_input[CONF_PORT]
+            default_title = custom_name or f"Risco Proxy Add-on ({host}:{port})"
+
+            # Quick TCP check so we don't block when the Add-on is currently stopped
+            addon_reachable = False
             try:
-                info = await validate_local_input(self.hass, user_input)
+                async with asyncio.timeout(1.5):
+                    _, writer = await asyncio.open_connection(host, port)
+                    writer.close()
+                    await writer.wait_closed()
+                    addon_reachable = True
+            except (TimeoutError, OSError):
+                addon_reachable = False
+
+            if not addon_reachable:
+                # Allow adding even while the Add-on is stopped; HA will connect once online
+                return self.async_create_entry(
+                    title=default_title,
+                    data={
+                        **entry_input,
+                        CONF_TYPE: TYPE_LOCAL,
+                        CONF_COMMUNICATION_DELAY: 0,
+                    },
+                )
+
+            risco = RiscoLocal(host, port, entry_input[CONF_PIN])
+            try:
+                await risco.connect()
             except UnauthorizedError:
                 errors["base"] = "invalid_auth"
             except CannotConnectError as ex:
-                _LOGGER.debug("Panel not ready via proxy add-on yet: %s", ex)
-                # Check if the add-on bridge TCP port itself is reachable
-                try:
-                    async with asyncio.timeout(3):
-                        _, writer = await asyncio.open_connection(
-                            user_input[CONF_HOST], user_input[CONF_PORT]
-                        )
-                        writer.close()
-                        await writer.wait_closed()
-                except (TimeoutError, OSError):
-                    errors["base"] = "cannot_connect"
-                else:
-                    # Add-on is running, just waiting for panel's initial connection
-                    return self.async_create_entry(
-                        title=f"Risco Proxy Add-on ({user_input[CONF_PORT]})",
-                        data={
-                            **user_input,
-                            CONF_TYPE: TYPE_LOCAL,
-                            CONF_COMMUNICATION_DELAY: 0,
-                        },
-                    )
+                _LOGGER.debug("Panel not connected to proxy add-on yet: %s", ex)
+                return self.async_create_entry(
+                    title=default_title,
+                    data={
+                        **entry_input,
+                        CONF_TYPE: TYPE_LOCAL,
+                        CONF_COMMUNICATION_DELAY: 0,
+                    },
+                )
             except Exception:
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
             else:
-                await self.async_set_unique_id(info["title"])
+                site_id = risco.id
+                await risco.disconnect()
+                await self.async_set_unique_id(site_id)
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
-                    title=info["title"],
+                    title=custom_name or site_id,
                     data={
-                        **user_input,
+                        **entry_input,
                         CONF_TYPE: TYPE_LOCAL,
-                        CONF_COMMUNICATION_DELAY: info["comm_delay"],
+                        CONF_COMMUNICATION_DELAY: 0,
                     },
                 )
 
@@ -227,9 +253,13 @@ class RiscoConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Configure a cloud-proxied panel."""
         if user_input is not None:
-            data = {CONF_TYPE: TYPE_PROXY, **user_input}
+            custom_name = str(user_input.get(CONF_NAME, "")).strip()
+            entry_input = {k: v for k, v in user_input.items() if k != CONF_NAME}
+            if custom_name:
+                entry_input[CONF_NAME] = custom_name
+            data = {CONF_TYPE: TYPE_PROXY, **entry_input}
             return self.async_create_entry(
-                title=f"Risco Proxy ({user_input[CONF_LISTEN_PORT]})",
+                title=custom_name or f"Risco Proxy ({entry_input[CONF_LISTEN_PORT]})",
                 data=data,
             )
 
@@ -285,8 +315,12 @@ class RiscoConfigFlow(ConfigFlow, domain=DOMAIN):
         """Configure a local based alarm."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            custom_name = str(user_input.get(CONF_NAME, "")).strip()
+            entry_input = {k: v for k, v in user_input.items() if k != CONF_NAME}
+            if custom_name:
+                entry_input[CONF_NAME] = custom_name
             try:
-                info = await validate_local_input(self.hass, user_input)
+                info = await validate_local_input(self.hass, entry_input)
             except CannotConnectError as ex:
                 _LOGGER.debug("Cannot connect", exc_info=ex)
                 errors["base"] = "cannot_connect"
@@ -300,9 +334,9 @@ class RiscoConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
 
                 return self.async_create_entry(
-                    title=info["title"],
+                    title=custom_name or info["title"],
                     data={
-                        **user_input,
+                        **entry_input,
                         CONF_TYPE: TYPE_LOCAL,
                         CONF_COMMUNICATION_DELAY: info["comm_delay"],
                     },
