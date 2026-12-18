@@ -19,7 +19,7 @@ import re
 import signal
 import socket
 
-VERSION = "1.0.5"
+VERSION = "1.0.6"
 OPTIONS_PATH = Path("/data/options.json")
 
 START = 0x02
@@ -334,7 +334,6 @@ class StandaloneRiscoProxy:
     async def start(self, stop_event: asyncio.Event | None = None) -> bool:
         """Bind both listeners, retrying cleanly if a port is temporarily in use."""
         self._stopped = False
-        logged_conflict = False
         while not self._stopped and (stop_event is None or not stop_event.is_set()):
             try:
                 self._panel_server = await asyncio.start_server(
@@ -344,13 +343,11 @@ class StandaloneRiscoProxy:
                 )
             except OSError as err:
                 if err.errno in (errno.EADDRINUSE, 10048):
-                    if not logged_conflict:
-                        self.log.error(
-                            "Proxy",
-                            f"Port {self.panel_port} is already in use by another add-on or integration "
-                            f"(for example Risco MQTT Local). Stop the other service — retrying every 5s...",
-                        )
-                        logged_conflict = True
+                    self.log.error(
+                        "Proxy",
+                        f"Port {self.panel_port} is already in use by another add-on or integration "
+                        f"(for example Risco MQTT Local). Stop the other service — retrying in 5s...",
+                    )
                     if await self._wait_or_stop(stop_event, 5.0):
                         return False
                     continue
@@ -371,13 +368,11 @@ class StandaloneRiscoProxy:
                 await self._panel_server.wait_closed()
                 self._panel_server = None
                 if err.errno in (errno.EADDRINUSE, 10048):
-                    if not logged_conflict:
-                        self.log.error(
-                            "Proxy",
-                            f"Local bridge port {self.bridge_port} is already in use on this host. "
-                            f"Free port {self.bridge_port} or change bridge_port — retrying every 5s...",
-                        )
-                        logged_conflict = True
+                    self.log.error(
+                        "Proxy",
+                        f"Local bridge port {self.bridge_port} is already in use on this host. "
+                        f"Free port {self.bridge_port} or change bridge_port — retrying in 5s...",
+                    )
                     if await self._wait_or_stop(stop_event, 5.0):
                         return False
                     continue

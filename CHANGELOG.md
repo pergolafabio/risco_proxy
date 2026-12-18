@@ -2,6 +2,13 @@
 
 All notable changes to **Risco Cloud Proxy** (both the Home Assistant Integration and the Standalone Add-on) are documented in this file.
 
+## [v0.2.8] — Add-on v1.0.6 (2026-12-18)
+
+### Improved
+- **Live Port-Retry Logging (`proxy_addon.py`)**: Emit a timestamped log line on each 5-second retry while waiting for port `33000` or `1000` to be released.
+
+---
+
 ## [v0.2.7] (2026-12-18)
 
 ### Added & Improved

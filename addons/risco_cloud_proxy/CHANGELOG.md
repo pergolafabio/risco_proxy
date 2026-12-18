@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6
+
+- **Live Port-Retry Logging**: Log a fresh timestamped retry line every 5 seconds while waiting for an occupied port (`33000` or `1000`) to become free, so progress is clearly visible in the Add-on Log tab.
+
 ## 1.0.5
 
 - **Bridge Disconnect Isolation**: Isolated Home Assistant local bridge socket writes so a Home Assistant restart or local socket reset can never interrupt the active `Panel ↔ Risco Cloud` TCP connection.
