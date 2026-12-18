@@ -5,7 +5,7 @@ from typing import Any, override
 from pyrisco.common import Zone
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.const import EntityCategory
+from homeassistant.const import CONF_NAME, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -21,15 +21,18 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Risco switch."""
     risco_data = config_entry.runtime_data
+    custom_name = config_entry.data.get(CONF_NAME)
     if local_data := risco_data.local_data:
         async_add_entities(
-            RiscoLocalSwitch(local_data.system.id, zone_id, zone)
+            RiscoLocalSwitch(
+                local_data.system.id, zone_id, zone, custom_name=custom_name
+            )
             for zone_id, zone in local_data.system.zones.items()
         )
     elif cloud_data := risco_data.cloud_data:
         coordinator = cloud_data.coordinator
         async_add_entities(
-            RiscoCloudSwitch(coordinator, zone_id, zone)
+            RiscoCloudSwitch(coordinator, zone_id, zone, custom_name=custom_name)
             for zone_id, zone in coordinator.data.zones.items()
         )
 
@@ -41,7 +44,12 @@ class RiscoCloudSwitch(RiscoCloudZoneEntity, SwitchEntity):
     _attr_translation_key = "bypassed"
 
     def __init__(
-        self, coordinator: RiscoDataUpdateCoordinator, zone_id: int, zone: Zone
+        self,
+        coordinator: RiscoDataUpdateCoordinator,
+        zone_id: int,
+        zone: Zone,
+        *,
+        custom_name: str | None = None,
     ) -> None:
         """Init the zone."""
         super().__init__(
@@ -49,6 +57,7 @@ class RiscoCloudSwitch(RiscoCloudZoneEntity, SwitchEntity):
             suffix="_bypassed",
             zone_id=zone_id,
             zone=zone,
+            custom_name=custom_name,
         )
 
     @property
@@ -79,13 +88,21 @@ class RiscoLocalSwitch(RiscoLocalZoneEntity, SwitchEntity):
     _attr_entity_category = EntityCategory.CONFIG
     _attr_translation_key = "bypassed"
 
-    def __init__(self, system_id: str, zone_id: int, zone: Zone) -> None:
+    def __init__(
+        self,
+        system_id: str,
+        zone_id: int,
+        zone: Zone,
+        *,
+        custom_name: str | None = None,
+    ) -> None:
         """Init the zone."""
         super().__init__(
             system_id=system_id,
             suffix="_bypassed",
             zone_id=zone_id,
             zone=zone,
+            custom_name=custom_name,
         )
 
     @property

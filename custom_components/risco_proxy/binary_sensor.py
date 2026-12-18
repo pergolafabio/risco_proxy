@@ -75,18 +75,24 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Risco alarm control panel."""
     risco_data = config_entry.runtime_data
+    custom_name = config_entry.data.get(CONF_NAME)
     if local_data := risco_data.local_data:
         zone_entities = (
             entity
             for zone_id, zone in local_data.system.zones.items()
             for entity in (
-                RiscoLocalBinarySensor(local_data.system.id, zone_id, zone),
-                RiscoLocalAlarmedBinarySensor(local_data.system.id, zone_id, zone),
-                RiscoLocalArmedBinarySensor(local_data.system.id, zone_id, zone),
+                RiscoLocalBinarySensor(
+                    local_data.system.id, zone_id, zone, custom_name=custom_name
+                ),
+                RiscoLocalAlarmedBinarySensor(
+                    local_data.system.id, zone_id, zone, custom_name=custom_name
+                ),
+                RiscoLocalArmedBinarySensor(
+                    local_data.system.id, zone_id, zone, custom_name=custom_name
+                ),
             )
         )
 
-        custom_name = config_entry.data.get(CONF_NAME)
         system_entities = (
             RiscoSystemBinarySensor(
                 local_data.system.id,
@@ -101,7 +107,9 @@ async def async_setup_entry(
     elif cloud_data := risco_data.cloud_data:
         coordinator = cloud_data.coordinator
         async_add_entities(
-            RiscoCloudBinarySensor(coordinator, zone_id, zone)
+            RiscoCloudBinarySensor(
+                coordinator, zone_id, zone, custom_name=custom_name
+            )
             for zone_id, zone in coordinator.data.zones.items()
         )
 
@@ -113,10 +121,21 @@ class RiscoCloudBinarySensor(RiscoCloudZoneEntity, BinarySensorEntity):
     _attr_name = None
 
     def __init__(
-        self, coordinator: RiscoDataUpdateCoordinator, zone_id: int, zone: CloudZone
+        self,
+        coordinator: RiscoDataUpdateCoordinator,
+        zone_id: int,
+        zone: CloudZone,
+        *,
+        custom_name: str | None = None,
     ) -> None:
         """Init the zone."""
-        super().__init__(coordinator=coordinator, suffix="", zone_id=zone_id, zone=zone)
+        super().__init__(
+            coordinator=coordinator,
+            suffix="",
+            zone_id=zone_id,
+            zone=zone,
+            custom_name=custom_name,
+        )
 
     @property
     @override
@@ -131,9 +150,22 @@ class RiscoLocalBinarySensor(RiscoLocalZoneEntity, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.MOTION
     _attr_name = None
 
-    def __init__(self, system_id: str, zone_id: int, zone: LocalZone) -> None:
+    def __init__(
+        self,
+        system_id: str,
+        zone_id: int,
+        zone: LocalZone,
+        *,
+        custom_name: str | None = None,
+    ) -> None:
         """Init the zone."""
-        super().__init__(system_id=system_id, suffix="", zone_id=zone_id, zone=zone)
+        super().__init__(
+            system_id=system_id,
+            suffix="",
+            zone_id=zone_id,
+            zone=zone,
+            custom_name=custom_name,
+        )
 
     @property
     @override
@@ -156,13 +188,21 @@ class RiscoLocalAlarmedBinarySensor(RiscoLocalZoneEntity, BinarySensorEntity):
 
     _attr_translation_key = "alarmed"
 
-    def __init__(self, system_id: str, zone_id: int, zone: LocalZone) -> None:
+    def __init__(
+        self,
+        system_id: str,
+        zone_id: int,
+        zone: LocalZone,
+        *,
+        custom_name: str | None = None,
+    ) -> None:
         """Init the zone."""
         super().__init__(
             system_id=system_id,
             suffix="_alarmed",
             zone_id=zone_id,
             zone=zone,
+            custom_name=custom_name,
         )
 
     @property
@@ -177,13 +217,21 @@ class RiscoLocalArmedBinarySensor(RiscoLocalZoneEntity, BinarySensorEntity):
 
     _attr_translation_key = "armed"
 
-    def __init__(self, system_id: str, zone_id: int, zone: LocalZone) -> None:
+    def __init__(
+        self,
+        system_id: str,
+        zone_id: int,
+        zone: LocalZone,
+        *,
+        custom_name: str | None = None,
+    ) -> None:
         """Init the zone."""
         super().__init__(
             system_id=system_id,
             suffix="_armed",
             zone_id=zone_id,
             zone=zone,
+            custom_name=custom_name,
         )
 
     @property

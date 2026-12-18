@@ -13,7 +13,7 @@ from homeassistant.components.alarm_control_panel import (
     AlarmControlPanelState,
     CodeFormat,
 )
-from homeassistant.const import CONF_PIN
+from homeassistant.const import CONF_NAME, CONF_PIN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -53,7 +53,9 @@ async def async_setup_entry(
     """Set up the Risco alarm control panel."""
     options = {**DEFAULT_OPTIONS, **config_entry.options}
     risco_data = config_entry.runtime_data
+    custom_name = config_entry.data.get(CONF_NAME)
     if local_data := risco_data.local_data:
+        total_partitions = len(local_data.system.partitions)
         async_add_entities(
             RiscoLocalAlarm(
                 local_data.system.id,
@@ -62,14 +64,22 @@ async def async_setup_entry(
                 local_data.partition_updates,
                 config_entry.data[CONF_PIN],
                 options,
+                custom_name=custom_name,
+                single_partition=(total_partitions == 1),
             )
             for partition_id, partition in local_data.system.partitions.items()
         )
     elif cloud_data := risco_data.cloud_data:
         coordinator = cloud_data.coordinator
+        total_partitions = len(coordinator.data.partitions)
         async_add_entities(
             RiscoCloudAlarm(
-                coordinator, partition_id, config_entry.data[CONF_PIN], options
+                coordinator,
+                partition_id,
+                config_entry.data[CONF_PIN],
+                options,
+                custom_name=custom_name,
+                single_partition=(total_partitions == 1),
             )
             for partition_id in coordinator.data.partitions
         )
@@ -187,6 +197,9 @@ class RiscoCloudAlarm(RiscoAlarm, RiscoCloudEntity):
         partition_id: int,
         code: str,
         options: dict[str, Any],
+        *,
+        custom_name: str | None = None,
+        single_partition: bool = False,
     ) -> None:
         """Init the partition."""
         super().__init__(
@@ -197,9 +210,17 @@ class RiscoCloudAlarm(RiscoAlarm, RiscoCloudEntity):
             options=options,
         )
         self._attr_unique_id = f"{self._risco.site_uuid}_{partition_id}"
+        if custom_name:
+            dev_name = (
+                custom_name
+                if single_partition
+                else f"{custom_name} Partition {partition_id}"
+            )
+        else:
+            dev_name = f"Risco {self._risco.site_name} Partition {partition_id}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, self._attr_unique_id)},
-            name=f"Risco {self._risco.site_name} Partition {partition_id}",
+            name=dev_name,
             manufacturer="Risco",
         )
 
@@ -227,6 +248,9 @@ class RiscoLocalAlarm(RiscoAlarm):
         partition_updates: dict[int, Callable[[], Any]],
         code: str,
         options: dict[str, Any],
+        *,
+        custom_name: str | None = None,
+        single_partition: bool = False,
     ) -> None:
         """Init the partition."""
         super().__init__(
@@ -235,9 +259,17 @@ class RiscoLocalAlarm(RiscoAlarm):
         self._system_id = system_id
         self._partition_updates = partition_updates
         self._attr_unique_id = f"{system_id}_{partition_id}_local"
+        if custom_name:
+            dev_name = (
+                custom_name
+                if single_partition
+                else f"{custom_name} {partition.name.strip()}"
+            )
+        else:
+            dev_name = partition.name
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, self._attr_unique_id)},
-            name=partition.name,
+            name=dev_name,
             manufacturer="Risco",
         )
 

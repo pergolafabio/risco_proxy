@@ -2,6 +2,14 @@
 
 All notable changes to **Risco Cloud Proxy** (both the Home Assistant Integration and the Standalone Add-on) are documented in this file.
 
+## [v0.3.1] (2026-12-18)
+
+### Improved
+- **Consistent Device & Entity ID Naming (`entity.py`, `alarm_control_panel.py`, `binary_sensor.py`, `switch.py`, `sensor.py`, `__init__.py`)**:
+  - When a custom **Name** (e.g. `Risco Alarm`) is set during setup or via **⋮ → Reconfigure**, it now prefixes **all** partition, zone, and system devices and automatically updates all `entity_id`s to match (for example: `alarm_control_panel.risco_alarm`, `binary_sensor.risco_alarm_boven`, `binary_sensor.risco_alarm_boven_alarmed`, `binary_sensor.risco_alarm_boven_armed`, `switch.risco_alarm_boven_bypassed`).
+
+---
+
 ## [v0.3.0] — Add-on v1.1.0 (2026-12-18)
 
 ### Added & Hardened

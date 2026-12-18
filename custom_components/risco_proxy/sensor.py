@@ -8,6 +8,7 @@ from pyrisco.cloud.event import Event
 
 from homeassistant.components.binary_sensor import DOMAIN as BS_DOMAIN
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -51,13 +52,26 @@ async def async_setup_entry(
         return
 
     coordinator = cloud_data.events_coordinator
+    custom_name = config_entry.data.get(CONF_NAME)
     sensors = [
-        RiscoSensor(coordinator, category_id, [], name, config_entry.entry_id)
+        RiscoSensor(
+            coordinator,
+            category_id,
+            [],
+            name,
+            config_entry.entry_id,
+            custom_name=custom_name,
+        )
         for category_id, name in CATEGORIES.items()
     ]
     sensors.append(
         RiscoSensor(
-            coordinator, None, CATEGORIES.keys(), "Other", config_entry.entry_id
+            coordinator,
+            None,
+            CATEGORIES.keys(),
+            "Other",
+            config_entry.entry_id,
+            custom_name=custom_name,
         )
     )
     async_add_entities(sensors)
@@ -75,6 +89,8 @@ class RiscoSensor(CoordinatorEntity[RiscoEventsDataUpdateCoordinator], SensorEnt
         excludes: Collection[int],
         name: str,
         entry_id: str,
+        *,
+        custom_name: str | None = None,
     ) -> None:
         """Initialize sensor."""
         super().__init__(coordinator)
@@ -84,7 +100,8 @@ class RiscoSensor(CoordinatorEntity[RiscoEventsDataUpdateCoordinator], SensorEnt
         self._name = name
         self._entry_id = entry_id
         self._attr_unique_id = f"events_{name}_{self.coordinator.risco.site_uuid}"
-        self._attr_name = f"Risco {self.coordinator.risco.site_name} {name} Events"
+        prefix = custom_name or f"Risco {self.coordinator.risco.site_name}"
+        self._attr_name = f"{prefix} {name} Events"
         self._attr_device_class = SensorDeviceClass.TIMESTAMP
 
     @override

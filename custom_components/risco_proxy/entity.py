@@ -40,6 +40,16 @@ class RiscoCloudEntity(CoordinatorEntity[RiscoDataUpdateCoordinator]):
         return self.coordinator.risco
 
 
+def format_zone_device_name(zone_name: str, custom_name: str | None) -> str:
+    """Prefix zone device name with custom integration name when provided."""
+    clean_zone = zone_name.strip()
+    if custom_name:
+        clean_custom = custom_name.strip()
+        if clean_custom and not clean_zone.lower().startswith(clean_custom.lower()):
+            return f"{clean_custom} {clean_zone}"
+    return clean_zone
+
+
 class RiscoCloudZoneEntity(RiscoCloudEntity):
     """Risco cloud zone entity base class."""
 
@@ -52,6 +62,7 @@ class RiscoCloudZoneEntity(RiscoCloudEntity):
         suffix: str,
         zone_id: int,
         zone: CloudZone,
+        custom_name: str | None = None,
         **kwargs: Any,
     ) -> None:
         """Init the zone."""
@@ -63,7 +74,7 @@ class RiscoCloudZoneEntity(RiscoCloudEntity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, device_unique_id)},
             manufacturer="Risco",
-            name=self._zone.name,
+            name=format_zone_device_name(self._zone.name, custom_name),
         )
         self._attr_extra_state_attributes = {"zone_id": zone_id}
 
@@ -85,6 +96,7 @@ class RiscoLocalZoneEntity(Entity):
         suffix: str,
         zone_id: int,
         zone: LocalZone,
+        custom_name: str | None = None,
         **kwargs: Any,
     ) -> None:
         """Init the zone."""
@@ -96,7 +108,7 @@ class RiscoLocalZoneEntity(Entity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, device_unique_id)},
             manufacturer="Risco",
-            name=zone.name,
+            name=format_zone_device_name(zone.name, custom_name),
         )
         self._attr_extra_state_attributes = {"zone_id": zone_id}
 

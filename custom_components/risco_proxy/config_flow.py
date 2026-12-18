@@ -27,6 +27,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import SectionConfig, section
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
@@ -346,11 +347,25 @@ class RiscoConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="unknown")
 
         entry_type = entry.data.get(CONF_TYPE)
+        old_custom_name = str(entry.data.get(CONF_NAME, "")).strip()
         errors: dict[str, str] = {}
+
+        def _prepare_name_resync(new_custom_name: str) -> None:
+            if new_custom_name != old_custom_name:
+                domain_data = self.hass.data.setdefault(DOMAIN, {})
+                domain_data[f"{entry.entry_id}_resync_ids"] = True
+                if old_custom_name:
+                    dev_reg = dr.async_get(self.hass)
+                    for dev in dr.async_entries_for_config_entry(
+                        dev_reg, entry.entry_id
+                    ):
+                        if dev.name_by_user == old_custom_name:
+                            dev_reg.async_update_device(dev.id, name_by_user=None)
 
         if entry_type == TYPE_PROXY:
             if user_input is not None:
                 custom_name = str(user_input.get(CONF_NAME, "")).strip()
+                _prepare_name_resync(custom_name)
                 new_data: dict[str, Any] = {
                     CONF_TYPE: TYPE_PROXY,
                     CONF_LISTEN_HOST: user_input[CONF_LISTEN_HOST],
@@ -401,6 +416,7 @@ class RiscoConfigFlow(ConfigFlow, domain=DOMAIN):
         if entry_type == TYPE_LOCAL:
             if user_input is not None:
                 custom_name = str(user_input.get(CONF_NAME, "")).strip()
+                _prepare_name_resync(custom_name)
                 new_data = {
                     **entry.data,
                     CONF_HOST: user_input[CONF_HOST],

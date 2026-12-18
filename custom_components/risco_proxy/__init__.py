@@ -15,6 +15,7 @@ from pyrisco.common import Partition, System, Zone
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
     CONF_HOST,
+    CONF_NAME,
     CONF_PASSWORD,
     CONF_PIN,
     CONF_PORT,
@@ -28,10 +29,15 @@ from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryNotReady,
 )
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    entity_registry as er,
+)
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import slugify
 
 from .const import (
     CONF_CLOUD_HOST,
@@ -77,6 +83,39 @@ def is_local(entry: RiscoConfigEntry) -> bool:
     return entry.data.get(CONF_TYPE) in (TYPE_LOCAL, TYPE_PROXY)
 
 
+def _sync_entity_ids(hass: HomeAssistant, entry: RiscoConfigEntry) -> None:
+    """Ensure all entity IDs reflect the configured custom Name prefix."""
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    for entity_entry in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        # Skip entities where the user manually set a custom entity name override
+        if entity_entry.name is not None:
+            continue
+        ent_name = entity_entry.original_name
+        device = (
+            dev_reg.async_get(entity_entry.device_id)
+            if entity_entry.device_id
+            else None
+        )
+        if device is not None and entity_entry.has_entity_name:
+            dev_name = (device.name_by_user or device.name or "").strip()
+            full_name = f"{dev_name} {ent_name}".strip() if ent_name else dev_name
+        else:
+            full_name = (ent_name or "").strip()
+
+        if not full_name:
+            continue
+        desired_object_id = slugify(full_name)
+        if not desired_object_id:
+            continue
+        desired_entity_id = f"{entity_entry.domain}.{desired_object_id}"
+        if (
+            desired_entity_id != entity_entry.entity_id
+            and ent_reg.async_get(desired_entity_id) is None
+        ):
+            ent_reg.async_update_entity(
+                entity_entry.entity_id, new_entity_id=desired_entity_id
+            )
 def zone_update_signal(zone_id: int) -> str:
     """Return a signal for the dispatch of a zone update."""
     return f"{DOMAIN}_zone_update_{zone_id}"
@@ -255,6 +294,10 @@ async def _async_setup_local_entry(
 
     entry.runtime_data = RiscoData(local_data=local_data)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if entry.data.get(CONF_NAME) or hass.data.get(DOMAIN, {}).pop(
+        f"{entry.entry_id}_resync_ids", False
+    ):
+        _sync_entity_ids(hass, entry)
 
 
 async def _async_setup_cloud_entry(
@@ -284,6 +327,10 @@ async def _async_setup_cloud_entry(
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await events_coordinator.async_refresh()
+    if entry.data.get(CONF_NAME) or hass.data.get(DOMAIN, {}).pop(
+        f"{entry.entry_id}_resync_ids", False
+    ):
+        _sync_entity_ids(hass, entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: RiscoConfigEntry) -> None:
